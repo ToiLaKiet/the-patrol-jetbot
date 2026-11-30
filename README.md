@@ -35,16 +35,12 @@ trước và dự đoán waypoint để điều khiển hai bánh.
 | 🗺️ **Topomap** | Lấy mẫu ảnh theo timestamp của phiên Teach | Các ảnh node trên tuyến |
 | 🧭 **Repeat** | Định vị bằng CosPlace + Bayesian, chọn subgoal và dự đoán waypoint bằng GNM | Lệnh vận tốc qua safety tới hai bánh |
 
-> [!NOTE]
-> Đã nối pipeline điều hướng tới motor qua `--live`, **chưa kiểm chứng tự hành trên phần cứng**.
-> Mục tiêu cập nhật waypoint là **5 Hz (200 ms/vòng)**; cần đo timing thực tế trên JetBot.
-
 <a id="luong-hoat-dong"></a>
 
 ## 🔁 Luồng hoạt động
 
 ```mermaid
-flowchart TB
+flowchart LR
     subgraph Teach["TEACH · Học tuyến đường"]
         direction LR
         Joystick["Joystick → Safety → Motor<br/>khoảng 50 Hz"]
