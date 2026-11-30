@@ -341,11 +341,3 @@ Chi tiết tại [hướng dẫn Repeat](robot/src/navigation/README.md#repeat-t
 | [✅ Checklist](checklist.md) | Kết quả đã có và các bước triển khai tiếp theo |
 
 Điểm bắt đầu: [Teach recorder](robot/src/teach/record_route.py) · [Navigation CLI](robot/src/navigation/main.py).
-
----
-
-<div align="center">
-
-<sub>Bố cục README tham khảo <a href="https://github.com/MaevaGuerrier/vnm-zeroshot-eval">vnm-zeroshot-eval</a>.</sub>
-
-</div>
