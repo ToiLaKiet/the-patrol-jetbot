@@ -1,3 +1,8 @@
+# Luồng xử lý:
+# PatrolJet → run_live(): worker warm-up model → vòng chính mở camera → worker chạy navigate().
+# Worker gửi kết quả qua queue; vòng chính kiểm tra tuổi ảnh/lệnh, posterior và safety rồi điều khiển motor.
+# Event warmed_up/camera_ready đồng bộ khởi động; stopped yêu cầu worker dừng khi kết thúc phiên.
+
 """Live Repeat: inference in a worker; only the main loop may command motors."""
 
 import math
@@ -9,6 +14,7 @@ from safety.safety import SafetyInput
 from .pd_controller import waypoint_to_velocity
 
 
+# Chạy thử CosPlace và GNM trên ảnh map để chuẩn bị suy luận, không cập nhật belief định vị.
 def _warmup_models(localizer, model):
     """Initialize both forward paths on the inference thread without updating belief."""
     import torch
@@ -27,6 +33,7 @@ def _warmup_models(localizer, model):
             raise ValueError("Warm-up GNM trả NaN/Inf.")
 
 
+# Điều phối camera, worker và motor; vòng chính giám sát timeout độc lập với suy luận model.
 def run_live(camera, motors, safety, localizer, model, max_v, max_w, wheelbase,
              v_full, min_posterior, frame_rate=5.0, goal_node_idx=-1,
              lookahead=1, target_waypoint_idx=2, startup_timeout=30.0):
@@ -38,7 +45,7 @@ def run_live(camera, motors, safety, localizer, model, max_v, max_w, wheelbase,
     motors.stop()
     from .navigate import navigate
 
-    waypoint_to_velocity([0, 0], max_v, max_w, frame_rate)
+    waypoint_to_velocity([0, 0], max_v, max_w, frame_rate) # [0, 0] is a valid waypoint for safety check
     if not all(math.isfinite(x) and x > 0 for x in (wheelbase, v_full)):
         raise ValueError("wheelbase và v_full phải hữu hạn và > 0.")
     if not math.isfinite(min_posterior) or not 0 < min_posterior <= 1:
@@ -50,6 +57,7 @@ def run_live(camera, motors, safety, localizer, model, max_v, max_w, wheelbase,
     camera_ready = threading.Event()
     results = Queue(maxsize=1)
 
+    # Lấy ảnh camera mới theo frame_rate, kiểm tra tuổi ảnh rồi yield (timestamp, frame) cho navigate().
     def observations():
         last_timestamp = None
         next_sample = time.monotonic()
@@ -70,6 +78,7 @@ def run_live(camera, motors, safety, localizer, model, max_v, max_w, wheelbase,
             next_sample = time.monotonic() + 1.0 / frame_rate
             yield timestamp, frame
 
+    # Đưa kết quả, lỗi hoặc tín hiệu kết thúc vào queue; chờ chỗ trống và thoát nếu phiên đã dừng.
     def publish(item):
         while not stopped.is_set():
             try:
@@ -78,6 +87,7 @@ def run_live(camera, motors, safety, localizer, model, max_v, max_w, wheelbase,
             except Full:
                 pass
 
+    # Chạy trên worker: warm-up → báo sẵn sàng → chờ camera → chạy navigate() và gửi kết quả/lỗi về vòng chính.
     def infer():
         try:
             warmup_started = time.monotonic()

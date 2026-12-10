@@ -1,9 +1,15 @@
+# Luồng xử lý:
+# Chuỗi (timestamp, ảnh BGR) → gom context → CosPlace/Bayesian định vị node → chọn subgoal.
+# GNM nhận context và ảnh subgoal → dự đoán waypoint → controller tính (v, w) → yield kết quả từng bước.
+# Dùng chung cho replay và live; hàm này không mở camera hoặc gửi lệnh motor.
+
 """Bayesian PlaceNav core: ordered BGR observations -> normalized waypoints -> (v, w).
 
 Adapted from PlaceNav (MIT; see place_recognition/LICENSE.PlaceNav).
 """
 
 from collections import deque
+import logging
 import math
 from numbers import Integral, Real
 import time
@@ -15,6 +21,7 @@ from .inference import read_frame
 from .pd_controller import waypoint_to_velocity
 
 
+# Duy trì context ảnh theo thời gian, tính quyết định điều hướng và yield từng kết quả cho bên gọi.
 def navigate(observations, localizer, waypoint_model, max_v, max_w, frame_rate=5.0,
              goal_node_idx=-1, lookahead=1, target_waypoint_idx=2, max_context_gap=None):
     """Yield navigation results from (timestamp_seconds, BGR_frame) observations.
@@ -97,6 +104,10 @@ def navigate(observations, localizer, waypoint_model, max_v, max_w, frame_rate=5
             v, w = waypoint_to_velocity(chosen, max_v, max_w, frame_rate)
             timings["controller"] = (time.perf_counter() - stage_started) * 1000
 
+        logging.getLogger(__name__).info(
+            "timestamp=%.6f node=%d posterior=%.4f subgoal=%d waypoint=%s v=%.4f w=%.4f goal=%s timings_ms=%s",
+            timestamp, node, posterior, subgoal, chosen, v, w, reached_goal, timings,
+        )
         yield {
             "timestamp": timestamp, "node": node, "posterior": posterior,
             "subgoal": subgoal, "distance": distance, "waypoints": waypoints,

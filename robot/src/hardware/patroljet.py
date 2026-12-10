@@ -51,7 +51,7 @@ class PatrolJet:
                 self.camera.stop()
 
     def run_navigation(self, localizer, model, **options):
-        from navigation.live import run_live
+        from placenavigation.live import run_live
 
         try:
             return run_live(self.camera, self.motors, self.safety, localizer, model, **options)

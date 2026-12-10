@@ -1,6 +1,11 @@
+# Luồng xử lý:
+# Điểm vào CLI: tham số → nạp topomap/model → chọn chế độ định vị, replay hoặc live.
+# Nhánh live gọi PatrolJet.run_navigation(); nhánh offline đọc ảnh và in kết quả.
+
 """Offline localization/navigation, or live camera -> safety -> motor Repeat."""
 
 import argparse
+import logging
 import math
 import os
 from pathlib import Path
@@ -14,6 +19,7 @@ if platform.machine() == "aarch64":
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 
+# Đọc và kiểm tra tham số CLI, gọi run() và chuyển lỗi thành thông báo cho người chạy.
 def main(argv=None):
     parser = argparse.ArgumentParser(description="PlaceNav: --query trên ảnh hoặc --live điều khiển motor.")
     parser.add_argument("--topomap-dir", type=Path, required=True,
@@ -52,6 +58,7 @@ def main(argv=None):
                 or args.max_duty > 1 or args.min_posterior > 1):
             parser.error("Hiệu chỉnh/timeout phải hữu hạn và > 0; duty/posterior <= 1.")
     try:
+        logging.basicConfig(filename="navigate.log", level=logging.INFO, format="%(asctime)s %(message)s")
         return run(args)
     except KeyboardInterrupt:
         print("Đã dừng navigation.", flush=True)
@@ -59,6 +66,7 @@ def main(argv=None):
         parser.error(str(error))
 
 
+# Khởi tạo tài nguyên theo chế độ: chỉ định vị, chạy GNM trên ảnh hoặc điều khiển robot thật.
 def run(args):
     from navigation.inference import PlaceRecognition, image_paths, read_frame
 

@@ -1,3 +1,7 @@
+# Luồng xử lý:
+# load_gnm(): checkpoint tin cậy → ánh xạ lớp model gốc → nạp trọng số → chuyển model sang CPU/CUDA.
+# GNM.forward(): context 6 ảnh và ảnh subgoal → hai nhánh MobileNet → distance và 5 waypoint có hướng.
+
 """GNM Large from PlaceNav (MIT; see place_recognition/LICENSE.PlaceNav)."""
 
 from pathlib import Path
@@ -18,6 +22,7 @@ class GNM(nn.Module):
     num_action_params = 4
     learn_angle = True
 
+    # Dựng kiến trúc GNM Large khớp checkpoint: mã hóa context/goal và hai đầu dự đoán distance/action.
     def __init__(self):
         super().__init__()
         self.obs_mobilenet = mobilenet_v2(pretrained=False).features
@@ -34,6 +39,7 @@ class GNM(nn.Module):
         self.dist_predictor = nn.Sequential(nn.Linear(32, 1))
         self.action_predictor = nn.Sequential(nn.Linear(32, 20))
 
+    # Mã hóa context và goal, dự đoán distance rồi cộng dồn vị trí và chuẩn hóa hướng của 5 waypoint.
     def forward(self, context, goal):
         observation = F.adaptive_avg_pool2d(self.obs_mobilenet(context), 1).flatten(1)
         observation = self.compress_observation(observation)
@@ -49,6 +55,7 @@ class GNM(nn.Module):
 
 
 class _GNMUnpickler(pickle.Unpickler):
+    # Ánh xạ lớp GNM từ package huấn luyện gốc sang lớp cục bộ khi giải tuần tự checkpoint.
     def find_class(self, module, name):
         # The published checkpoint embeds a model from the original training package.
         if module == "gnm_train.models.gnm" and name == "GNM":
@@ -56,6 +63,7 @@ class _GNMUnpickler(pickle.Unpickler):
         return super().find_class(module, name)
 
 
+# Nạp checkpoint GNM tin cậy trên CPU, kiểm tra kiến trúc rồi trả model eval trên thiết bị yêu cầu.
 def load_gnm(checkpoint, device="cuda"):
     """Load the trusted published GNM Large checkpoint on CPU, then move to device.
 

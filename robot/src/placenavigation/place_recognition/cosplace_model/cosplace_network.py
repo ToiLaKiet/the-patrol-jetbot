@@ -1,3 +1,8 @@
+# Luồng xử lý:
+# FeatureExtractor → GeoLocalizationNet: ảnh → backbone CNN → feature map.
+# Aggregation L2Norm → GeM → Flatten → Linear → L2Norm tạo descriptor có số chiều yêu cầu.
+# Checkpoint cung cấp trọng số; khởi tạo backbone không tải trọng số ImageNet.
+
 '''
 ---
 From the implementation of CosPlace by Gabriele Berton:
@@ -45,6 +50,7 @@ CHANNELS_NUM_IN_LAST_CONV = {
 }
 
 class GeoLocalizationNet(nn.Module):
+    # Ghép backbone được chọn với nhánh aggregation để tạo descriptor fc_output_dim chiều.
     def __init__(self, backbone : str, fc_output_dim : int, train_all_layers : bool = False):
         """Return a model for GeoLocalization.
 
@@ -64,17 +70,20 @@ class GeoLocalizationNet(nn.Module):
             L2Norm()
         )
 
+    # Chạy ảnh qua backbone rồi gom và chiếu feature map thành descriptor chuẩn hóa.
     def forward(self, x):
         x = self.backbone(x)
         x = self.aggregation(x)
         return x
 
 
+# Tạo backbone torchvision chưa nạp trọng số, để checkpoint CosPlace cung cấp toàn bộ trọng số.
 def get_torchvision_model(backbone_name: str) -> torch.nn.Module:
     # The full CosPlace checkpoint supplies all weights; no ImageNet download is needed.
     return getattr(torchvision.models, backbone_name.lower())(pretrained=False)
 
 
+# Tạo backbone, đóng băng lớp theo cấu hình và bỏ đầu phân loại; trả mạng cùng số kênh feature đầu ra.
 def get_backbone(backbone_name : str, train_all_layers : bool) -> Tuple[torch.nn.Module, int]:
     backbone = get_torchvision_model(backbone_name)
     if backbone_name.startswith("ResNet"):
