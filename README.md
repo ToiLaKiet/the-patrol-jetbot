@@ -198,14 +198,6 @@ Group `build` gồm Matplotlib, Pandas, Requests, SciPy, tqdm, Seaborn, ONNX, Pr
 mkdir -p checkpoints .cache
 
 curl -fL --retry 3 \
-  'https://drive.google.com/uc?export=download&id=1WluphDqeTY5eTGp98Nkc3St6fr9PyrA5&confirm=t' \
-  -o checkpoints/gnm_large.pth
-
-curl -fL --retry 3 \
-  'https://drive.google.com/uc?export=download&id=1M1rvlRYiV9F0VHKggAOyzun4PwGFTlZ1&confirm=t' \
-  -o checkpoints/efficientnet_85x85.pth
-
-curl -fL --retry 3 \
   https://github.com/ultralytics/yolov5/releases/download/v6.1/yolov5s.pt \
   -o checkpoints/yolov5s.pt
 ```
@@ -216,7 +208,9 @@ curl -fL --retry 3 \
 | CosPlace độ phân giải thấp | [Checkpoint](https://drive.google.com/file/d/1M1rvlRYiV9F0VHKggAOyzun4PwGFTlZ1/view?usp=sharing) | `robot/checkpoints/efficientnet_85x85.pth` |
 | YOLOv5s v6.1 | [Checkpoint](https://github.com/ultralytics/yolov5/releases/download/v6.1/yolov5s.pt) | `robot/checkpoints/yolov5s.pt` |
 
-Nếu Google Drive trả về trang HTML thay vì checkpoint, tải từ link gốc bằng trình duyệt rồi chép vào đúng đường dẫn trên. Chỉ load checkpoint từ nguồn tin cậy.
+Với hai checkpoint Google Drive (GNM Large và CosPlace), mở link trong bảng bằng trình duyệt, bấm **Tải xuống (Download)** và xác nhận tải nếu Google Drive yêu cầu. Đổi tên hai file lần lượt thành `gnm_large.pth` và `efficientnet_85x85.pth`, rồi đặt vào thư mục `robot/checkpoints/` trên JetBot (tức `checkpoints/` nếu đang đứng trong `robot/`).
+
+Không dùng `curl` để tải hai link Google Drive: trang xác nhận tải có thể bị lưu thành file `.pth`, gây lỗi `invalid load key, '<'` khi nạp model. Lệnh `curl` ở trên chỉ dùng để tải YOLOv5s từ GitHub. Chỉ load checkpoint từ nguồn tin cậy.
 
 ### 8 · Build TensorRT Engine
 
