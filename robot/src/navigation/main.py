@@ -22,6 +22,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 # Đọc và kiểm tra tham số CLI, gọi run() và chuyển lỗi thành thông báo cho người chạy.
 def main(argv=None):
     parser = argparse.ArgumentParser(description="PlaceNav: --query trên ảnh hoặc --live điều khiển motor.")
+    parser.add_argument("--stack", choices=("placenav",), default="placenav",
+                        help="Bộ localizer, planner và controller (mặc định: placenav).")
     parser.add_argument("--topomap-dir", type=Path, required=True,
                         help="Thư mục topomap chứa 0.jpg, 1.jpg, ...")
     source = parser.add_mutually_exclusive_group(required=True)
@@ -66,29 +68,54 @@ def main(argv=None):
         parser.error(str(error))
 
 
+def build_stack(args):
+    """Select a matching localizer/planner/controller; query-only skips the planner."""
+    if args.stack != "placenav":
+        raise ValueError("Stack chưa được hỗ trợ: " + str(args.stack))
+    from navigation.pd_controller import waypoint_to_velocity
+    from placenavigation.inference import PlaceRecognition
+
+    needs_planner = args.live or args.navigate
+    if needs_planner:
+        waypoint_to_velocity([0, 0], args.max_v, args.max_w, args.frame_rate)
+    localizer = PlaceRecognition(args.topomap_dir, args.checkpoint, args.device)
+    planner = None
+    if needs_planner:
+        from placenavigation.planner import GNMPlanner
+
+        planner = GNMPlanner(args.gnm_checkpoint, args.device)
+    return localizer, planner, waypoint_to_velocity
+
+
 # Khởi tạo tài nguyên theo chế độ: chỉ định vị, chạy GNM trên ảnh hoặc điều khiển robot thật.
 def run(args):
-    from placenavigation.inference import PlaceRecognition, image_paths, read_frame
+    import numpy as np
+
+    from navigation.images import image_paths, read_frame
+    from navigation.localizer import validate_posterior
+
+    queries = None
+    if not args.live:
+        queries = image_paths(args.query) if args.query.is_dir() else [args.query]
+        if not args.query.exists():
+            raise ValueError("Không thấy ảnh query: " + str(args.query))
+        
+    localizer, planner, controller = build_stack(args)
     if args.live:
         from humandetector.human_detector import HumanDetector
-        from placenavigation.gnm import load_gnm
-        from placenavigation.pd_controller import waypoint_to_velocity
         from safety.safety import SafetyConfig, SafetyLayer
 
-        waypoint_to_velocity([0, 0], args.max_v, args.max_w, args.frame_rate)
-        localizer = PlaceRecognition(args.topomap_dir, args.checkpoint, args.device)
-        model = load_gnm(args.gnm_checkpoint, args.device)
         human_detector = HumanDetector()
 
         from hardware.patroljet import PatrolJet
-
         robot = PatrolJet("Patrol-01", max_duty=args.max_duty)
+        
         try:
             robot.safety = SafetyLayer(SafetyConfig(cmd_timeout=args.command_timeout,
                                                    v_max=args.max_v, w_max=args.max_w))
-            print("LIVE: motor sẽ chạy sau khi đủ 6 ảnh và định vị đạt ngưỡng. Ctrl+C để dừng.", flush=True)
+            print("Khởi động: LIVE: motor sẽ chạy sau khi đủ context và định vị đạt ngưỡng. Ctrl+C để dừng.", flush=True)
             robot.run_navigation(
-                localizer, model, max_v=args.max_v, max_w=args.max_w,
+                localizer, planner, controller=controller, max_v=args.max_v, max_w=args.max_w,
                 wheelbase=args.wheelbase, v_full=args.v_full, min_posterior=args.min_posterior,
                 frame_rate=args.frame_rate, goal_node_idx=args.goal_node_idx,
                 lookahead=args.lookahead, target_waypoint_idx=args.target_waypoint_idx,
@@ -98,29 +125,21 @@ def run(args):
             robot.close()
         return
 
-    queries = image_paths(args.query) if args.query.is_dir() else [args.query]
-    if not args.query.exists():
-        raise ValueError("Không thấy ảnh query: " + str(args.query))
     if args.navigate:
-        from placenavigation.gnm import load_gnm
-        from placenavigation.navigate import navigate
-        from placenavigation.pd_controller import waypoint_to_velocity
-        
-        # Khởi động các mô hình
-        
-        waypoint_to_velocity([0, 0], args.max_v, args.max_w, args.frame_rate)
-        if len(queries) < 6:
-            raise ValueError("--navigate cần ít nhất 6 ảnh query theo thứ tự thời gian.")
-        localizer = PlaceRecognition(args.topomap_dir, args.checkpoint, args.device)
-        model = load_gnm(args.gnm_checkpoint, args.device)
-        print("Bayesian + GNM → (v, w); không mở camera/motor. Timestamp giả định theo --frame-rate.",
+        from navigation.navigate import navigate
+
+        if len(queries) < planner.context_size + 1:
+            raise ValueError("--navigate cần ít nhất {} ảnh query theo thứ tự thời gian.".format(
+                planner.context_size + 1))
+        print("Khởi động các mô hình: Bayesian + GNM → (v, w); không mở camera/motor. Timestamp giả định theo --frame-rate.",
               flush=True)
         # shortcut: image-only replay assumes fixed cadence; use recorded timestamps for timing evaluation.
         observations = ((index / args.frame_rate, read_frame(path))
                         for index, path in enumerate(queries))
         for result in navigate(
-                observations, localizer, model, args.max_v, args.max_w, args.frame_rate,
-                args.goal_node_idx, args.lookahead, args.target_waypoint_idx):
+                observations, localizer, planner, args.max_v, args.max_w, args.frame_rate,
+                args.goal_node_idx, args.lookahead, args.target_waypoint_idx,
+                controller=controller):
             chosen = result["chosen_waypoint"]
             print("t={timestamp:.3f} node={node} posterior={posterior:.4f} subgoal={subgoal} "
                   "v={v:.6f} w={w:.6f} goal={reached_goal} time_ms={time_ms:.1f} "
@@ -128,12 +147,14 @@ def run(args):
                       None if chosen is None else chosen.tolist(), **result), flush=True)
         return
 
-    localizer = PlaceRecognition(args.topomap_dir, args.checkpoint, args.device)
+    # Hiển thị posterior trên ảnh query, không mở motor.
     print("Đã nạp {} node. Chỉ định vị trên ảnh; chưa điều khiển motor.".format(len(localizer.map_paths)), flush=True)
     for path in queries:
         frame = read_frame(path)
         started = time.perf_counter()
-        node, probability = localizer.match(frame)
+        posteriors = validate_posterior(localizer.localize(frame), len(localizer.map_paths))
+        node = int(np.argmax(posteriors))
+        probability = float(posteriors[node])
         elapsed_ms = (time.perf_counter() - started) * 1000
         print("{} -> node={} posterior={:.4f} time_ms={:.1f}".format(
             path.name, node, probability, elapsed_ms), flush=True)

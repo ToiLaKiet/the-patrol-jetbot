@@ -21,22 +21,13 @@ def _wait_for_camera(camera_ready, stopped):
     return not stopped.is_set()
 
 
-def _warmup_models(localizer, model):
-    """Initialize both forward paths without updating the localization belief."""
-    import torch
-
-    from utils import preprocess_frame
-    from ..inference import read_frame
+def _warmup_models(localizer, planner):
+    """Warm up adapters without advancing the localization posterior."""
+    from ..images import read_frame
 
     frame = read_frame(localizer.map_paths[0])
-    localizer.extractor(frame)
-    device = next(model.parameters()).device
-    goal = preprocess_frame(frame).unsqueeze(0).to(device)
-    context = goal.repeat(1, model.context_size + 1, 1, 1)
-    with torch.no_grad():
-        distance, waypoints = model(context, goal)
-        if not torch.isfinite(distance).all().item() or not torch.isfinite(waypoints).all().item():
-            raise ValueError("Warm-up GNM trả NaN/Inf.")
+    localizer.warmup(frame)
+    planner.warmup(frame)
 
 
 def observations(camera, stopped, frame_rate, command_timeout, context_size):
@@ -61,14 +52,14 @@ def observations(camera, stopped, frame_rate, command_timeout, context_size):
         yield timestamp, frame
 
 
-def navigation_worker(camera, localizer, model, options, results,
+def navigation_worker(camera, localizer, planner, options, results,
                       stopped, warmed_up, camera_ready):
     try:
         from ..navigate import navigate
 
         started = time.monotonic()
-        print("LIVE: warm-up CosPlace + GNM; motor đang dừng.", flush=True)
-        _warmup_models(localizer, model)
+        print("LIVE: warm-up localizer + planner; motor đang dừng.", flush=True)
+        _warmup_models(localizer, planner)
         if stopped.is_set():
             return
         print("LIVE: warm-up xong sau {:.2f}s; chờ mở camera.".format(
@@ -76,10 +67,12 @@ def navigation_worker(camera, localizer, model, options, results,
         warmed_up.set()
         if not _wait_for_camera(camera_ready, stopped):
             return
-        print("LIVE: gom {} ảnh camera mới.".format(model.context_size + 1), flush=True)
+        print("LIVE: gom {} ảnh camera mới.".format(planner.context_size + 1), flush=True)
+        # Khởi tạo generator
         frames = observations(camera, stopped, options['frame_rate'],
-                              options['max_context_gap'], model.context_size)
-        for result in navigate(frames, localizer, model, **options):
+                              options['max_context_gap'], planner.context_size)
+        
+        for result in navigate(frames, localizer, planner, **options):
             print("node={node} posterior={posterior:.4f} subgoal={subgoal} "
                   "v={v:.4f} w={w:.4f} goal={reached_goal} time_ms={time_ms:.1f} timings_ms={}".format(
                       result.get("timings_ms", {}), **result), flush=True)

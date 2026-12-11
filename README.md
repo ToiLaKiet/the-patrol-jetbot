@@ -288,7 +288,7 @@ Chi tiết lấy mẫu và giới hạn ở [hướng dẫn Teach](robot/src/tea
 
 ```sh
 # Chưa điều khiển motor; thay run_... bằng phiên thực tế
-uv run --no-sync python src/placenav-navigation/main.py \
+uv run --no-sync python src/navigation/main.py \
   --topomap-dir topomaps/route_a --query teach/run_.../images
 ```
 
@@ -303,7 +303,7 @@ Chạy Repeat điều khiển motor từ camera, sau khi đo hiệu chỉnh trê
 Thay ba giá trị trong dấu `<...>` bằng số thực của robot/tuyến; không gõ nguyên dấu ngoặc:
 
 ```sh
-uv run --no-sync python src/placenav-navigation/main.py \
+uv run --no-sync python src/navigation/main.py \
   --live --topomap-dir topomaps/route_a \
   --max-v 0.10 --max-w 0.60 --max-duty 0.10 \
   --wheelbase <khoang_cach_hai_banh_m> --v-full <van_toc_banh_o_duty_1_m_s> \
@@ -314,7 +314,7 @@ uv run --no-sync python src/placenav-navigation/main.py \
 <summary><strong>🧪 Ví dụ tham số chạy — cần hiệu chỉnh theo robot và tuyến thực tế</strong></summary>
 
 ```sh
-uv run --no-sync python src/placenav-navigation/main.py \
+uv run --no-sync python src/navigation/main.py \
   --live --topomap-dir topomaps/route_h \
   --max-v 0.05 --max-w 0.40 --max-duty 0.10 \
   --wheelbase 0.10 --v-full 0.50 \
@@ -335,7 +335,7 @@ uv run --no-sync python src/placenav-navigation/main.py \
 - **Dừng phiên:** sau lệnh hợp lệ đầu, waypoint quá hạn hoặc posterior dưới ngưỡng
   làm dừng phiên. Camera ngừng cập nhật hoặc model lỗi cũng kết thúc phiên.
 
-Chi tiết tại [hướng dẫn Repeat](robot/src/placenav-navigation/README.md#repeat-trực-tiếp--motor).
+Chi tiết tại [hướng dẫn Repeat](robot/src/navigation/README.md#repeat-trực-tiếp--motor).
 
 <a id="tai-lieu"></a>
 
@@ -344,9 +344,9 @@ Chi tiết tại [hướng dẫn Repeat](robot/src/placenav-navigation/README.md
 | Tài liệu | Nội dung |
 | --- | --- |
 | [🎮 Teach](robot/src/teach/README.md) | Thu dữ liệu bằng joystick, tạo topomap và giới hạn lấy mẫu |
-| [🧭 Navigation](robot/src/placenav-navigation/README.md) | CosPlace + Bayesian, GNM → `(v, w)` và Repeat qua `--live` |
+| [🧭 Navigation](robot/src/navigation/README.md) | CosPlace + Bayesian, GNM → `(v, w)` và Repeat qua `--live` |
 | [🛡️ Safety](robot/src/safety/README.md) | Kiểm tra dữ liệu và giới hạn lệnh điều khiển |
 | [⚙️ Hardware](robot/src/hardware/README.md) | Camera, motor và giao tiếp JetBot |
 | [🕹️ Teleop](robot/src/teleop/README.md) | Điều khiển bằng joystick |
 
-Điểm bắt đầu: [Teach recorder](robot/src/teach/record_route.py) · [Navigation CLI](robot/src/placenav-navigation/main.py).
+Điểm bắt đầu: [Teach recorder](robot/src/teach/record_route.py) · [Navigation CLI](robot/src/navigation/main.py).
