@@ -3,7 +3,7 @@
 # Worker gửi kết quả qua queue; vòng chính kiểm tra tuổi ảnh/lệnh, posterior và safety rồi điều khiển motor.
 # Event warmed_up/camera_ready đồng bộ khởi động; stopped yêu cầu worker dừng khi kết thúc phiên.
 
-"""Live Repeat: inference in a worker; only the main loop may command motors."""
+"""Live Repeat: navigation/detection workers; only the main loop commands motors."""
 
 import math
 from queue import Empty, Full, Queue
@@ -37,7 +37,7 @@ def _warmup_models(localizer, model):
 def run_live(camera, motors, safety, localizer, model, max_v, max_w, wheelbase,
              v_full, min_posterior, frame_rate=5.0, goal_node_idx=-1,
              lookahead=1, target_waypoint_idx=2, startup_timeout=30.0, human_detector=None):
-    """Warm up, start camera, then stop motors on goal, timeout, error or Ctrl+C.
+    """Stop motors on navigation failures/goal; detection only reports boxes.
 
     The caller owns camera cleanup. A daemon worker may finish late, but never
     owns the motors. Timeout is measured from frame arrival, not result arrival.
@@ -56,6 +56,7 @@ def run_live(camera, motors, safety, localizer, model, max_v, max_w, wheelbase,
     warmed_up = threading.Event()
     camera_ready = threading.Event()
     results = Queue(maxsize=1)
+    human_results = Queue(maxsize=1)
 
     # Lấy ảnh camera mới theo frame_rate, kiểm tra tuổi ảnh rồi yield (timestamp, frame) cho navigate().
     def observations():
@@ -79,10 +80,10 @@ def run_live(camera, motors, safety, localizer, model, max_v, max_w, wheelbase,
             yield timestamp, frame
 
     # Đưa kết quả, lỗi hoặc tín hiệu kết thúc vào queue; chờ chỗ trống và thoát nếu phiên đã dừng.
-    def publish(item):
+    def publish(item, queue=results):
         while not stopped.is_set():
             try:
-                results.put(item, timeout=0.02)
+                queue.put(item, timeout=0.02)
                 return
             except Full:
                 pass
@@ -104,6 +105,8 @@ def run_live(camera, motors, safety, localizer, model, max_v, max_w, wheelbase,
             if stopped.is_set():
                 return
             print("LIVE: gom {} ảnh camera mới.".format(model.context_size + 1), flush=True)
+            # input navigate: list of (timestamp, frame) tuples; navigate() yields dicts with v/w and other info.
+            # output navigate: dicts with v/w, posterior, subgoal, reached_goal, timestamp, time_ms, timings_ms.
             for result in navigate(observations(), localizer, model, max_v, max_w,
                                    frame_rate, goal_node_idx, lookahead, target_waypoint_idx,
                                    safety.cfg.cmd_timeout):
@@ -114,17 +117,46 @@ def run_live(camera, motors, safety, localizer, model, max_v, max_w, wheelbase,
             publish(None)
         except BaseException as error:
             publish(error)
-            
-    def human_detector():
-        pass 
+
+    def detect_humans():
+        try:
+            while not camera_ready.wait(0.02):
+                if stopped.is_set():
+                    return
+            last_timestamp = None
+            while not stopped.is_set():
+                observation = camera.get_observation()
+                if observation is None or observation[0] == last_timestamp:
+                    stopped.wait(0.01)
+                    continue
+                timestamp, frame = observation
+                if not 0 <= time.monotonic() - timestamp <= safety.cfg.cmd_timeout:
+                    raise RuntimeError("Ảnh detector quá hạn hoặc timestamp không hợp lệ.")
+                last_timestamp = timestamp
+                started = time.perf_counter()
+                found, box, confidence = human_detector.detect(frame)
+                detection = {
+                    "timestamp": timestamp, "found": bool(found),
+                    "box": box, "confidence": confidence,
+                    "time_ms": (time.perf_counter() - started) * 1000,
+                }
+                publish(detection, human_results)
+                stopped.wait(1.0 / frame_rate)
+        except BaseException as error:
+            failure = RuntimeError("HUMAN_DETECTOR_ERROR: " + str(error))
+            failure.__cause__ = error
+            publish(failure, human_results)
+
     # shortcut: Python watchdog cannot survive a process/driver stall; add a motor-side watchdog for that.
     worker = threading.Thread(target=infer, daemon=True)
-    worker2 = threading.Thread(target=human_detector, daemon=True) # for debugging: run two workers to see if one stalls
+    human_worker = (threading.Thread(target=detect_humans, daemon=True)
+                    if human_detector is not None else None)
     try:
         started = time.monotonic()
         first_result_deadline = started + startup_timeout
         worker.start()
-        worker2.start()
+        if human_worker is not None:
+            human_worker.start()
         last_result = None
         startup_reason = None
         while True:
@@ -159,6 +191,19 @@ def run_live(camera, motors, safety, localizer, model, max_v, max_w, wheelbase,
                     raise RuntimeError("CAMERA_LOST: callback frame đã dừng cập nhật; "
                                        "tuổi frame {:.2f}s, giới hạn {:.2f}s.".format(
                                            now - frame_time, safety.cfg.cmd_timeout))
+            if human_worker is not None:
+                try:
+                    detection = human_results.get_nowait()
+                except Empty:
+                    pass
+                else:
+                    if isinstance(detection, BaseException):
+                        print(str(detection), flush=True)
+                    elif (detection["found"] and
+                          0 <= time.monotonic() - detection["timestamp"] <= safety.cfg.cmd_timeout):
+                        print("HUMAN: timestamp={:.6f} box={} confidence={} time_ms={:.1f}".format(
+                            detection["timestamp"], detection["box"], detection["confidence"],
+                            detection["time_ms"]), flush=True)
             if last_result is None and now > first_result_deadline:
                 raise RuntimeError("INFERENCE_TIMEOUT: chưa nhận được waypoint hợp lệ đầu tiên sau {:.1f}s "
                                    "({}); lý do gần nhất: {}.".format(
@@ -201,3 +246,6 @@ def run_live(camera, motors, safety, localizer, model, max_v, max_w, wheelbase,
     finally:
         stopped.set()
         motors.stop()
+        for thread in (worker, human_worker):
+            if thread is not None and thread.ident is not None:
+                thread.join(timeout=0.2)

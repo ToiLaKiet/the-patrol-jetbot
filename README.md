@@ -241,8 +241,12 @@ kích thước input, lọc lớp `person` và trả bounding box có confidence
 trong tọa độ ảnh camera gốc. Khi không có người, trả `(False, None, None)`.
 
 Pipeline chưa được chạy thử trên Nano; cần đo thời gian khi chạy cùng CosPlace/GNM.
-Worker phát hiện người trong `live.py` hiện vẫn là placeholder, chưa dùng kết quả
-để dừng motor. Source và checkpoint upstream: [YOLOv5 v6.1](https://github.com/ultralytics/yolov5/tree/v6.1).
+Trong `--live`, worker TensorRT đọc ảnh mới theo `--frame-rate`, gửi timestamp,
+bounding box và confidence qua queue riêng. Khi thấy người, vòng chính chỉ in
+`HUMAN: timestamp=... box=... confidence=...`, motor tiếp tục theo navigation.
+Navigation không chờ kết quả detector. Kết quả quá hạn bị bỏ qua; detector lỗi
+thì báo lỗi và dừng riêng worker detection, không kết thúc navigation.
+Source và checkpoint upstream: [YOLOv5 v6.1](https://github.com/ultralytics/yolov5/tree/v6.1).
 
 <a id="chay-robot"></a>
 

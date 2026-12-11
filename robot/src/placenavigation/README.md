@@ -124,6 +124,16 @@ model/controller/motor báo lỗi, tới goal hoặc `Ctrl+C`. Sau lệnh hợp 
 Motor được dừng trước khi đóng camera. Điều kiện goal hiện vẫn là `node == goal`
 ở một quan sát, có thể dừng sớm do định vị sai.
 
+CLI `--live` nạp `robot/checkpoints/yolov5s.engine` bằng `HumanDetector` và truyền
+vào `run_live`. Worker TensorRT chờ camera sẵn sàng, chỉ xử lý frame có timestamp
+mới, lấy mẫu tối đa theo `--frame-rate` và gửi kết quả qua queue riêng. Bounding
+box theo tọa độ ảnh camera gốc. Khi phát hiện người, vòng chính chỉ in timestamp,
+bounding box, confidence và thời gian inference; motor tiếp tục theo navigation.
+Navigation không chờ detector. Kết quả quá hạn theo `--command-timeout` bị bỏ qua;
+detector lỗi (`HUMAN_DETECTOR_ERROR`) thì báo lỗi và dừng riêng worker detection,
+không kết thúc navigation. Chỉ vòng chính gửi lệnh motor. Hai worker dùng chung
+GPU nên cần đo độ trễ thực tế khi chạy đồng thời; watchdog navigation vẫn áp dụng.
+
 Chưa giám sát pin, tránh vật cản hoặc tiếp quản joystick trong chế độ này.
 Watchdog Python không bảo vệ được khi toàn tiến trình/GIL/driver bị treo hoặc
 tiến trình bị kill cứng; cần watchdog phía motor cho trường hợp đó. Callback vẫn
