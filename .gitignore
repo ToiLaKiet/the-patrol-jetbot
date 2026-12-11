@@ -1,5 +1,7 @@
 .DS_Store
 robot/.venv/
+robot/.cache/
+robot/checkpoints/
 robot/teach/
 robot/topomaps/
 __pycache__/

@@ -96,7 +96,7 @@ flowchart LR
 
 Dependency Python được khai báo trong [pyproject.toml](robot/pyproject.toml).
 PyTorch/torchvision cài riêng; OpenCV và TensorRT dùng bản hệ thống của JetPack.
-YOLO26 cần môi trường Ultralytics mới, chưa tương thích với cấu hình Python 3.6 này.
+Human detector dùng **YOLOv5s v6.1**, chạy engine bằng TensorRT trực tiếp, không cần package `ultralytics`.
 
 Thực hiện trong terminal trên JetBot hoặc qua SSH; dùng cùng host/container cho các bước dưới.
 
@@ -143,6 +143,7 @@ export OPENBLAS_CORETYPE=ARMV8
 if [ ! -d .venv ]; then
   uv venv --python /usr/bin/python3 --system-site-packages
 fi
+uv lock
 uv sync --locked --inexact
 ```
 
@@ -151,7 +152,8 @@ uv sync --locked --inexact
 > Với `.venv` đã có, đặt `include-system-site-packages = true` trong `.venv/pyvenv.cfg`.
 > OpenCV phải có GStreamer; **không cài chồng `opencv-python`/headless từ PyPI** để thay bản JetPack.
 
-`--locked` giữ nguyên lockfile; `--inexact` giữ các package cài riêng như
+`uv lock` cập nhật lockfile theo `pyproject.toml`; `--locked` yêu cầu sync đúng
+lockfile đó. `--inexact` giữ các package cài riêng như
 PyTorch/torchvision nếu không xung đột với dependency của dự án.
 
 ### 4 · Cài PyTorch/torchvision bằng uv
@@ -204,37 +206,43 @@ Khi chạy từ `robot/`, có thể chọn đường dẫn khác bằng `--check
 và `--gnm-checkpoint` (GNM). Bản JetBot dùng `robot/checkpoints/`, khác với
 `src/model_weights/` trong hướng dẫn PlaceNav gốc.
 
-#### YOLO26n — checkpoint cho phát hiện người
+#### YOLOv5s v6.1 — checkpoint cho phát hiện người
 
-Tải trọng số detection pretrained `yolo26n.pt` từ
-[release chính thức của Ultralytics](https://github.com/ultralytics/assets/releases/tag/v8.4.0).
-Chạy từ thư mục gốc repo; lệnh tải không cần cài thêm package Python:
+Từ thư mục gốc repo, tải checkpoint COCO chính thức (bản YOLOv5 gốc):
 
 ```sh
 curl --fail --location --retry 3 \
-  --output robot/checkpoints/yolo26n.pt \
-  https://github.com/ultralytics/assets/releases/download/v8.4.0/yolo26n.pt
+  --output robot/checkpoints/yolov5s.pt \
+  https://github.com/ultralytics/yolov5/releases/download/v6.1/yolov5s.pt
 ```
 
-File `.pt` dùng làm nguồn export sang ONNX; sau đó build TensorRT engine trên
-JetBot và lưu engine để dùng lại ở các lần chạy sau. Detector sẽ lọc lớp `person`
-từ kết quả detection.
-
-Build từ thư mục gốc repo bằng môi trường Python có Ultralytics hỗ trợ YOLO26,
-PyTorch CUDA và TensorRT đã cài:
+Dùng source export cùng phiên bản v6.1. Bản này hỗ trợ Python 3.6.2+ và có
+nhánh export cho TensorRT 7. Cài dependency build riêng bằng `uv`, giữ nguyên
+PyTorch/torchvision CUDA và OpenCV của JetPack:
 
 ```sh
-python robot/src/humandetector/build_engine.py
-# Hoặc chọn checkpoint và kích thước input khác:
-python robot/src/humandetector/build_engine.py robot/checkpoints/yolo26n.pt --imgsz 320
+mkdir -p robot/.cache
+git clone --branch v6.1 --depth 1 https://github.com/ultralytics/yolov5.git robot/.cache/yolov5
+cd robot
+uv lock
+uv sync --locked --inexact --group build
+uv run --no-sync python src/humandetector/build_engine.py
 ```
 
-Script nhận file `.pt` cục bộ, export ONNX rồi build TensorRT FP16, batch 1,
-input cố định. Hai file `.onnx` và `.engine` được lưu cạnh checkpoint; mặc định là
-`robot/checkpoints/yolo26n.onnx` và `robot/checkpoints/yolo26n.engine`.
-Build có thể ghi đè các file cùng tên. Những lần chạy detector sau chỉ load engine.
+Script nhận `checkpoints/yolov5s.pt`, export ONNX rồi build TensorRT FP16,
+input cố định 320×320, batch 1. Hai file được lưu cạnh checkpoint:
+`checkpoints/yolov5s.onnx` và `checkpoints/yolov5s.engine`.
+Có thể chọn checkpoint/source khác bằng đối số đường dẫn và `--yolov5-dir`;
+chọn kích thước input bằng `--imgsz` (ví dụ `224`). Build có thể ghi đè file cũ.
 
-Build trên GPU đích (hoặc máy cùng model GPU và phiên bản TensorRT).
+Build trên JetBot hoặc máy cùng model GPU và phiên bản TensorRT. Chỉ cần build
+một lần; `HumanDetector()` mặc định load `checkpoints/yolov5s.engine`, tự đọc
+kích thước input, lọc lớp `person` và trả bounding box có confidence cao nhất
+trong tọa độ ảnh camera gốc. Khi không có người, trả `(False, None, None)`.
+
+Pipeline chưa được chạy thử trên Nano; cần đo thời gian khi chạy cùng CosPlace/GNM.
+Worker phát hiện người trong `live.py` hiện vẫn là placeholder, chưa dùng kết quả
+để dừng motor. Source và checkpoint upstream: [YOLOv5 v6.1](https://github.com/ultralytics/yolov5/tree/v6.1).
 
 <a id="chay-robot"></a>
 

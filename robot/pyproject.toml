@@ -19,6 +19,20 @@ dependencies = [
     "jetbot; sys_platform == 'linux' and platform_machine == 'aarch64'",
 ]
 
+[dependency-groups]
+# Export YOLOv5 v6.1 on Python 3.6; reuse JetPack OpenCV and CUDA torch.
+build = [
+    "matplotlib==3.3.4",
+    "pandas==1.1.5",
+    "requests==2.27.1",
+    "scipy==1.5.4",
+    "tqdm==4.64.1",
+    "seaborn==0.11.2",
+    "onnx==1.11.0",
+    "protobuf==3.19.6",
+    "psutil==5.9.8",
+]
+
 [tool.uv]
 environments = ["sys_platform == 'linux' and platform_machine == 'aarch64'"]
 
