@@ -1,10 +1,10 @@
 # Luồng xử lý:
 # navigate() chọn một waypoint normalized → đổi vị trí sang mét theo max_v/frame_rate.
-# Tính vận tốc tiến và quay hướng về waypoint → giới hạn (v, w); live.py mới gửi tiếp xuống motor.
+# Tính vận tốc tiến và quay hướng về waypoint → giới hạn (v, w); navigation/live/session.py mới gửi tiếp xuống motor.
 
 """Convert a normalized GNM waypoint to forward/turn velocities without hardware.
 
-Controller adapted from PlaceNav (MIT); see place_recognition/LICENSE.PlaceNav.
+Controller adapted from PlaceNav (MIT); see ../placenavigation/place_recognition/LICENSE.PlaceNav.
 """
 
 import argparse

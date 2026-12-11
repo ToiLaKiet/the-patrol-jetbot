@@ -9,7 +9,7 @@ import shutil
 from PIL import Image
 
 
-def create_topomap(session, destination, dt=2.0):
+def create_topomap(session, destination, dt=5.0):
     if not math.isfinite(dt) or dt <= 0:
         raise ValueError("dt phải hữu hạn và lớn hơn 0.")
 
