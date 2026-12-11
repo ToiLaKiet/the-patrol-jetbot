@@ -219,8 +219,17 @@ if [ ! -d .cache/yolov5 ]; then
   git clone --branch v6.1 --depth 1 https://github.com/ultralytics/yolov5.git .cache/yolov5
 fi
 
+sudo apt install fonts-dejavu-core
+mkdir -p "${YOLOV5_CONFIG_DIR:-$HOME/.config/Ultralytics}"
+if [ ! -s "${YOLOV5_CONFIG_DIR:-$HOME/.config/Ultralytics}/Arial.ttf" ]; then
+  cp /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf \
+    "${YOLOV5_CONFIG_DIR:-$HOME/.config/Ultralytics}/Arial.ttf"
+fi
+
 OPENBLAS_CORETYPE=ARMV8 uv run --no-sync python src/humandetector/build_engine.py
 ```
+
+Dùng DejaVu Sans dưới tên `Arial.ttf` trong cache để YOLOv5 v6.1 không tự tải font và gặp lỗi `HTTP Error 308: Permanent Redirect` trên Python 3.6. Font chỉ phục vụ vẽ nhãn, không thay đổi trọng số mô hình; bước trên giữ lại font đã có nếu file không rỗng.
 
 Dùng source [YOLOv5 v6.1](https://github.com/ultralytics/yolov5/tree/v6.1) (nếu đã có cache, cần đúng tag này). Script export ONNX và build TensorRT FP16 trên JetBot, mặc định input 320×320, batch 1, lưu `checkpoints/yolov5s.onnx` và `checkpoints/yolov5s.engine`. Chỉ cần build một lần trên GPU và phiên bản TensorRT đích; có thể đổi kích thước với `--imgsz`.
 
