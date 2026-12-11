@@ -68,16 +68,18 @@ def main(argv=None):
 
 # Khởi tạo tài nguyên theo chế độ: chỉ định vị, chạy GNM trên ảnh hoặc điều khiển robot thật.
 def run(args):
-    from navigation.inference import PlaceRecognition, image_paths, read_frame
-
+    from inference import PlaceRecognition, image_paths, read_frame
+    from human_detector import HumanDetector
     if args.live:
-        from navigation.gnm import load_gnm
-        from navigation.pd_controller import waypoint_to_velocity
+        from gnm import load_gnm
+        from pd_controller import waypoint_to_velocity
         from safety.safety import SafetyConfig, SafetyLayer
 
         waypoint_to_velocity([0, 0], args.max_v, args.max_w, args.frame_rate)
         localizer = PlaceRecognition(args.topomap_dir, args.checkpoint, args.device)
         model = load_gnm(args.gnm_checkpoint, args.device)
+        human_detector = HumanDetector()
+        
         from hardware.patroljet import PatrolJet
 
         robot = PatrolJet("Patrol-01", max_duty=args.max_duty)
@@ -90,7 +92,7 @@ def run(args):
                 wheelbase=args.wheelbase, v_full=args.v_full, min_posterior=args.min_posterior,
                 frame_rate=args.frame_rate, goal_node_idx=args.goal_node_idx,
                 lookahead=args.lookahead, target_waypoint_idx=args.target_waypoint_idx,
-                startup_timeout=args.startup_timeout,
+                startup_timeout=args.startup_timeout,human_detector=human_detector
             )
         finally:
             robot.close()
@@ -100,9 +102,9 @@ def run(args):
     if not args.query.exists():
         raise ValueError("Không thấy ảnh query: " + str(args.query))
     if args.navigate:
-        from navigation.gnm import load_gnm
-        from navigation.navigate import navigate
-        from navigation.pd_controller import waypoint_to_velocity
+        from gnm import load_gnm
+        from navigate import navigate
+        from pd_controller import waypoint_to_velocity
 
         waypoint_to_velocity([0, 0], args.max_v, args.max_w, args.frame_rate)
         if len(queries) < 6:

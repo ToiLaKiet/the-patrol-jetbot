@@ -36,7 +36,7 @@ def _warmup_models(localizer, model):
 # Điều phối camera, worker và motor; vòng chính giám sát timeout độc lập với suy luận model.
 def run_live(camera, motors, safety, localizer, model, max_v, max_w, wheelbase,
              v_full, min_posterior, frame_rate=5.0, goal_node_idx=-1,
-             lookahead=1, target_waypoint_idx=2, startup_timeout=30.0):
+             lookahead=1, target_waypoint_idx=2, startup_timeout=30.0, human_detector=None):
     """Warm up, start camera, then stop motors on goal, timeout, error or Ctrl+C.
 
     The caller owns camera cleanup. A daemon worker may finish late, but never
@@ -114,13 +114,17 @@ def run_live(camera, motors, safety, localizer, model, max_v, max_w, wheelbase,
             publish(None)
         except BaseException as error:
             publish(error)
-
+            
+    def human_detector():
+        pass 
     # shortcut: Python watchdog cannot survive a process/driver stall; add a motor-side watchdog for that.
     worker = threading.Thread(target=infer, daemon=True)
+    worker2 = threading.Thread(target=human_detector, daemon=True) # for debugging: run two workers to see if one stalls
     try:
         started = time.monotonic()
         first_result_deadline = started + startup_timeout
         worker.start()
+        worker2.start()
         last_result = None
         startup_reason = None
         while True:

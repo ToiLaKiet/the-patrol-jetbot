@@ -223,6 +223,21 @@ export LD_PRELOAD="/usr/lib/aarch64-linux-gnu/libgomp.so.1${LD_PRELOAD:+:$LD_PRE
 
 </details>
 
+### Tải trọng số mô hình
+
+Trước khi chạy định vị hoặc Repeat, tải hai checkpoint `.pth` do PlaceNav cung cấp
+và lưu theo đường dẫn mặc định của JetBot:
+
+| Mô hình | Link tải | Đường dẫn lưu từ thư mục repo |
+| --- | --- | --- |
+| GNM Large | [Tải checkpoint](https://drive.google.com/file/d/1WluphDqeTY5eTGp98Nkc3St6fr9PyrA5/view?usp=drive_link) | `robot/checkpoints/gnm_large.pth` |
+| CosPlace độ phân giải thấp | [Tải checkpoint](https://drive.google.com/file/d/1M1rvlRYiV9F0VHKggAOyzun4PwGFTlZ1/view?usp=sharing) | `robot/checkpoints/efficientnet_85x85.pth` |
+
+Tạo thư mục `robot/checkpoints/` nếu chưa có và đổi tên file tải về cho khớp bảng trên.
+Khi chạy từ `robot/`, có thể chọn đường dẫn khác bằng `--checkpoint` (CosPlace)
+và `--gnm-checkpoint` (GNM). Bản JetBot dùng `robot/checkpoints/`, khác với
+`src/model_weights/` trong hướng dẫn PlaceNav gốc.
+
 <a id="chay-robot"></a>
 
 ## 🚀 Chạy trên JetBot
