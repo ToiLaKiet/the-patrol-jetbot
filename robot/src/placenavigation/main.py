@@ -69,7 +69,7 @@ def main(argv=None):
 # Khởi tạo tài nguyên theo chế độ: chỉ định vị, chạy GNM trên ảnh hoặc điều khiển robot thật.
 def run(args):
     from inference import PlaceRecognition, image_paths, read_frame
-    from human_detector import HumanDetector
+    from humandetector.human_detector import HumanDetector
     if args.live:
         from gnm import load_gnm
         from pd_controller import waypoint_to_velocity

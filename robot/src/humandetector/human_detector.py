@@ -1,7 +1,17 @@
-class HumanDectector:
-    def __init__(self):
+from pathlib import Path
+
+
+class HumanDetector:
+    def __init__(self, engine_path=None):
+        if engine_path is None:
+            engine_path = Path(__file__).resolve().parents[2] / "checkpoints" / "yolo26n.engine"
+        engine_path = Path(engine_path)
+        if engine_path.suffix != ".engine":
+            raise ValueError("HumanDetector cần file TensorRT .engine.")
+        if not engine_path.is_file():
+            raise FileNotFoundError("Không thấy TensorRT engine: " + str(engine_path))
         from ultralytics import YOLO
-        self.model = YOLO("robot/src/placenavigation/human_detector.pt")
+        self.model = YOLO(str(engine_path), task="detect")
     
     def detect(self, frame):
         results = self.model(frame)
