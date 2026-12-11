@@ -231,7 +231,17 @@ OPENBLAS_CORETYPE=ARMV8 uv run --no-sync python src/humandetector/build_engine.p
 
 Dùng DejaVu Sans dưới tên `Arial.ttf` trong cache để YOLOv5 v6.1 không tự tải font và gặp lỗi `HTTP Error 308: Permanent Redirect` trên Python 3.6. Font chỉ phục vụ vẽ nhãn, không thay đổi trọng số mô hình; bước trên giữ lại font đã có nếu file không rỗng.
 
-Dùng source [YOLOv5 v6.1](https://github.com/ultralytics/yolov5/tree/v6.1) (nếu đã có cache, cần đúng tag này). Script export ONNX và build TensorRT FP16 trên JetBot, mặc định input 320×320, batch 1, lưu `checkpoints/yolov5s.onnx` và `checkpoints/yolov5s.engine`. Chỉ cần build một lần trên GPU và phiên bản TensorRT đích; có thể đổi kích thước với `--imgsz`.
+Dùng source [YOLOv5 v6.1](https://github.com/ultralytics/yolov5/tree/v6.1) (nếu đã có cache, cần đúng tag này). Script export ONNX opset 12 trên CPU bằng tiến trình riêng, chỉ giữ một output COCO. Sau khi tiến trình export kết thúc, script gọi `trtexec` để build TensorRT FP16 trên JetBot. Cách này tránh giữ mô hình PyTorch trong RAM lúc build engine. Mặc định input 320×320, batch 1, workspace 256 MiB (`--workspace 0.25`, đơn vị GiB); workspace không phải giới hạn tổng RAM.
+
+Script tìm `trtexec` tại `/usr/src/tensorrt/bin/trtexec` hoặc trong `PATH`; nếu đặt ở nơi khác, dùng `--trtexec /đường/dẫn/trtexec`. ONNX được lưu vào `checkpoints/yolov5s.onnx` trước khi build. Engine chỉ được lưu vào `checkpoints/yolov5s.engine` sau khi kiểm tra binding tương thích với `HumanDetector`; build thất bại giữ lại engine cũ nếu có. Log TensorRT được ghi vào `checkpoints/yolov5s.build.log`, có thể theo dõi từ terminal khác bằng:
+
+```bash
+tail -f checkpoints/yolov5s.build.log
+```
+
+Chỉ cần build một lần trên GPU và phiên bản TensorRT đích; có thể đổi kích thước với `--imgsz`. Luồng build này cần được kiểm thử trên Nano. Nếu Jetson reboot khi build, kiểm tra nguồn cấp và log hệ thống; giảm bộ nhớ lúc build không bảo đảm xử lý được nguyên nhân reboot.
+
+Kiểm tra luồng gọi tiến trình, xử lý build lỗi và binding bằng mock trên CPU: `uv run --no-sync python scripts/check_build_engine.py`. Bài kiểm tra này không export checkpoint thật hoặc build engine trên GPU.
 
 Trong `--live`, Human Detector chạy bằng worker riêng, gửi timestamp, bounding box và confidence qua queue; navigation không chờ kết quả. Khi thấy người, vòng chính in `HUMAN: ...`. Pipeline chưa được kiểm thử hoàn chỉnh trên Nano.
 
