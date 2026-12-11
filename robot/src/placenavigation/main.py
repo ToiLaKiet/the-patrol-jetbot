@@ -105,7 +105,9 @@ def run(args):
         from placenavigation.gnm import load_gnm
         from placenavigation.navigate import navigate
         from placenavigation.pd_controller import waypoint_to_velocity
-
+        
+        # Khởi động các mô hình
+        
         waypoint_to_velocity([0, 0], args.max_v, args.max_w, args.frame_rate)
         if len(queries) < 6:
             raise ValueError("--navigate cần ít nhất 6 ảnh query theo thứ tự thời gian.")

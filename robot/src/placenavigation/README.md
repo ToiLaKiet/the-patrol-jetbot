@@ -11,9 +11,16 @@ trên chuỗi ảnh. `--live` chạy camera trực tiếp → navigation → saf
 | Lõi điều hướng Bayesian | [navigate.py](navigate.py) | Context 6 ảnh → node → subgoal → GNM → `(v, w)` |
 | Predict waypoints | [gnm.py](gnm.py) | Nạp GNM Large và chạy inference; không cần checkout PlaceNav hoặc gnm_train |
 | PD controller → `(v, omega)` | [pd_controller.py](pd_controller.py) | Đã nối với predict và motor qua `--live` |
-| Repeat trực tiếp | [live.py](live.py) | Inference nền; vòng chính kiểm tra timeout và gửi motor |
+| Điều phối Repeat | [live/session.py](live/session.py) | Khởi động hai worker, đọc queue và dọn tài nguyên |
+| Worker inference | [live/workers.py](live/workers.py) | Lấy ảnh, warm-up, navigation và human detection; không điều khiển motor |
+| Giám sát Repeat | [live/monitor.py](live/monitor.py) | Vòng chính gọi kiểm tra camera/timeout/posterior và áp dụng lệnh motor |
 | Safety | [safety.py](../safety/safety.py) | `--live` kiểm tra tuổi ảnh/waypoint, posterior và giới hạn vận tốc |
 | `(v, omega)` → hai bánh | [motors.py](../hardware/motors.py) | `--live` gọi `JetMotors.drive()` với hiệu chỉnh bắt buộc |
+
+`LiveState` trong `live/monitor.py` chỉ được vòng chính cập nhật, chứa deadline
+khởi động, lệnh hợp lệ gần nhất và lý do chờ khởi động. Giám sát là các hàm được
+vòng chính gọi, không tạo thêm thread. Hai worker truyền dữ liệu qua hai queue
+riêng; human detection chỉ xuất bounding box, không tác động đến motor.
 
 Chạy từ `robot/`:
 
