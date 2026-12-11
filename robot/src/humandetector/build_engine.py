@@ -76,7 +76,10 @@ def build_engine(checkpoint=DEFAULT_CHECKPOINT, yolov5_dir=DEFAULT_YOLOV5_DIR,
         if not onnx.is_file() or onnx.stat().st_size == 0:
             raise RuntimeError("Export thất bại: không tạo được ONNX.")
         # Retain ONNX even if the more expensive engine build fails.
-        onnx = onnx.replace(checkpoint.with_suffix(".onnx"))
+        # Python 3.6 Path.replace() returns None; keep the destination explicitly.
+        saved_onnx = checkpoint.with_suffix(".onnx")
+        onnx.replace(saved_onnx)
+        onnx = saved_onnx
         workspace_mib = int(workspace * 1024)
         log = checkpoint.with_suffix(".build.log")
         print("Đã lưu:", onnx, flush=True)
