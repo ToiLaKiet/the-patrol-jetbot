@@ -1,0 +1,321 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Patrol · JetBot</title>
+<style>
+*{box-sizing:border-box}
+body{margin:auto;padding:0 4% 32px;max-width:1440px;background:#0b1015;color:#edf4f7;font:14px system-ui;--mint:#58e0bd;--gold:#ffc267}
+header,h2,footer,nav{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+header{padding:26px 0}strong{font-size:20px;letter-spacing:-.6px}strong span,#state,b{color:var(--mint)}
+#state,h2 span{margin-left:auto;font:13px monospace}
+main{display:grid;grid-template-columns:1.75fr 1fr;gap:16px}
+section{min-width:0;border:1px solid #28343e;border-radius:16px;background:#121a22;overflow:hidden}
+h2,footer,nav{margin:0;padding:16px 20px;font-size:14px}
+h2 span,footer,nav,dt,small{color:#adc0ce}
+canvas{display:block;width:100%}
+#camera{height:clamp(310px,46vh,540px);object-fit:contain;background:#060a0d}
+#plot{height:clamp(260px,39vh,490px);object-fit:contain;background:radial-gradient(#31414b 1px,transparent 1px) center/20px 20px,#0e161e}
+input{accent-color:var(--mint)}label{cursor:pointer}nav{font-size:13px}
+#person{margin-left:auto}footer{justify-content:center}em{font-style:normal;color:var(--gold)}
+#route{display:flex;gap:8px;padding:0 16px 16px}
+figure{margin:0;flex:1;min-width:0;text-align:center;font:13px monospace;color:#a6b9c7}
+img{width:100%;aspect-ratio:1.45;object-fit:cover;border:2px solid transparent;border-radius:9px;margin-bottom:6px}
+.here{color:var(--mint)}.next{color:var(--gold)}.here img,.next img{border-color:currentColor}
+dl{margin:0;padding:0 20px 18px;display:grid;grid-template-columns:1fr 1fr;gap:15px}
+dt{font-size:12px}dd{margin:4px 0 0;font:17px monospace}
+@media(max-width:760px){main{grid-template-columns:1fr}header{gap:8px}#person{margin:0}#camera{height:auto;max-height:65vh}nav{gap:8px}}
+[hidden]{display:none!important}
+#menu{max-width:1000px;margin:7vh auto}
+#steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+#steps section{display:flex;flex-direction:column;gap:16px;padding:24px}
+#steps h2{padding:0;font-size:21px}
+p{line-height:1.6;color:#adc0ce;margin:0 0 18px}
+button,select{font:inherit;border-radius:9px;padding:12px;border:1px solid #374854;color:inherit;background:#182632;min-width:0;width:100%}
+button{font-weight:650;cursor:pointer;margin-top:auto;background:var(--mint);color:#0b1716}
+button:hover{filter:brightness(1.12)}
+button:disabled{cursor:default;opacity:.4}
+#stop{width:auto;margin:0;background:#ffb299}
+#note{margin-top:20px;color:var(--gold)}
+details{padding:0 20px 16px;color:#adc0ce;font-size:13px}
+summary{cursor:pointer}
+details label{display:grid;grid-template-columns:1fr 42% 54px;align-items:center;margin-top:10px}
+output{text-align:right;color:var(--mint)}
+</style>
+<header><strong><span>◈</span> Patrol / JetBot</strong><small id="kind"></small><div id="state"></div><button hidden id="stop">Dừng</button></header>
+<div id="menu">
+<h1>Chọn chế độ</h1>
+<p>Ghi tuyến mới bằng tay cầm hoặc chọn bản đồ đã có để định vị.</p>
+<div id="steps">
+<section><b>01 / GHI TUYẾN</b><h2>Teach</h2>
+<p id="guide">Kết nối tay cầm. Thả L1 trước khi kết thúc phiên ghi.</p>
+<button id="teach">Bắt đầu Teach</button></section>
+<section><b>02 / TẠO BẢN ĐỒ</b><h2>Topomap</h2>
+<label for="runs">Phiên Teach đã ghi</label><select id="runs"></select>
+<button id="map">Tạo topomap</button></section>
+<section><b>03 / QUAN SÁT</b><h2>Định vị live</h2>
+<label for="routes">Tuyến đường</label><select id="routes"></select>
+<button id="live">Chạy định vị live</button></section>
+</div>
+<p id="note" role="status"></p>
+</div>
+<main hidden id="viewer">
+<section>
+<h2>Camera <span id="fps"></span></h2>
+<canvas id="camera" width="640" height="400" aria-label="Camera, quỹ đạo dự đoán và khung người"></canvas>
+<nav><label><input id="boxes" type="checkbox" checked> Khung người</label>
+<label><input id="overlay" type="checkbox" checked> Quỹ đạo ước lượng</label>
+<label><input id="scores" type="checkbox" checked> Độ tin cậy</label><span id="person"></span></nav>
+<details id="projection">
+<summary>Góc chiếu camera · <span id="visible"></span></summary>
+<label>Độ cao camera (cm)<input type="range" id="height" min="1" max="50" step=".5" value="9"><output for="height"></output></label>
+<label>Góc chúc xuống (°)<input type="range" id="pitch" min="0" max="80" value="12"><output for="pitch"></output></label>
+<label>Góc nhìn ngang (°)<input type="range" id="fov" min="30" max="150" value="86"><output for="fov"></output></label>
+</details>
+</section>
+<section>
+<h2>Quỹ đạo dự đoán <span id="distance"></span></h2>
+<canvas id="plot" width="400" height="340" aria-label="Waypoint nhìn từ trên xuống"></canvas>
+<footer><b>● GNM</b><em>● Điểm chọn</em> ▲ JetBot</footer>
+</section>
+<section><h2>Tuyến đường <span id="nodes"></span></h2><div id="route"></div></section>
+<section><h2>Kết quả inference <span>Dự đoán</span></h2><dl id="stats"></dl></section>
+</main>
+<script>
+const el = id => document.getElementById(id)
+const camera = el('camera'), plot = el('plot').getContext('2d')
+let current, lastStamp, timer, sequence = 0
+
+// Ground plane, centered pinhole camera. Robot +Y points left.
+function projectGround(points,scale,width,height,meters,pitch,fov){
+  const angle = pitch*Math.PI/180
+  const sin = Math.sin(angle), cos = Math.cos(angle)
+  const focal = width/(2*Math.tan(fov*Math.PI/360))
+  return points.map(([x,y])=>{
+    const forward = x*scale
+    const depth = forward*cos+meters*sin
+    if(depth<=0.001) return null
+    return [width/2-focal*y*scale/depth,
+            height/2+focal*(meters*cos-forward*sin)/depth]
+  })
+}
+
+function drawOverlay(ctx,{image,points,scale}){
+  const {width,height} = image
+  const path = projectGround(points,scale,width,height,el('height').value/100,
+                             +el('pitch').value,+el('fov').value)
+  const inside = p=>p && p[0]>=0 && p[0]<width && p[1]>=0 && p[1]<height
+  el('visible').textContent = path.filter(inside).length+'/'+points.length+' điểm trong ảnh'
+  if(!el('overlay').checked || !points.length) return
+  const unit = width/320
+  ctx.save()
+  ctx.lineJoin = 'round'
+  ctx.beginPath()
+  path.forEach((p,i)=>{
+    if(!p) return
+    if(path[i-1]) ctx.lineTo(...p)
+    else ctx.moveTo(...p)
+  })
+  ctx.strokeStyle = '#071923bb'
+  ctx.lineWidth = 4*unit
+  ctx.stroke()
+  ctx.strokeStyle = '#58e0bd'
+  ctx.lineWidth = 2*unit
+  ctx.stroke()
+  ctx.lineWidth = unit
+  ctx.strokeStyle = '#071923'
+  ctx.font = 'bold '+(7*unit)+'px system-ui'
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  // Draw the controller target last so overlapping points cannot hide it.
+  function marker(i){
+    if(!inside(path[i])) return
+    const [x,y] = path[i]
+    ctx.fillStyle = i===2?'#ffc267':'#58e0bd'
+    ctx.beginPath()
+    ctx.arc(x,y,(i===2?6:4.5)*unit,0,2*Math.PI)
+    ctx.fill()
+    ctx.stroke()
+    ctx.fillStyle = '#071923'
+    ctx.fillText(i+1,x,y)
+  }
+  for(let i=path.length-1;i>=0;i--) if(i!==2) marker(i)
+  marker(2)
+  ctx.restore()
+}
+
+function drawCamera(){
+  if(!current) return
+  const {image,box,score} = current
+  camera.width = image.width * 2
+  camera.height = image.height * 2
+  const ctx = camera.getContext('2d')
+  ctx.scale(2,2)
+  ctx.drawImage(image,0,0)
+  drawOverlay(ctx,current)
+  if(!box || !el('boxes').checked) return
+  const [x,y,right,bottom] = box
+  const size = Math.max(8,image.width/38)
+  ctx.strokeStyle = ctx.fillStyle = '#ff664e'
+  ctx.lineWidth = size/5
+  ctx.strokeRect(x,y,right-x,bottom-y)
+  ctx.font = 'bold '+size+'px system-ui'
+  const label = el('scores').checked ? 'Người  '+(score*100).toFixed(1)+'%' : 'Người'
+  const width = ctx.measureText(label).width+size
+  const left = Math.min(x,image.width-width), top = Math.max(0,y-size*1.6)
+  ctx.fillRect(left,top,width,size*1.6)
+  ctx.fillStyle = '#120c08'
+  ctx.fillText(label,left+size/2,top+size*1.14)
+}
+el('overlay').onchange = el('boxes').onchange = el('scores').onchange = drawCamera
+for(const input of document.querySelectorAll('#projection input')){
+  input.oninput = ()=>{
+    input.nextElementSibling.value = input.value
+    drawCamera()
+  }
+  input.oninput()
+}
+
+function trajectory({points,scale}){
+  plot.clearRect(0,0,400,340)
+  const zoom = 1/Math.max(.001,...points.map(([x,y])=>Math.max(Math.abs(y)/165,x/274,-x/26)))
+  const path = points.map(([x,y])=>[200-y*zoom,300-x*zoom])
+  plot.beginPath()
+  plot.moveTo(200,300)
+  for(const [x,y] of path) plot.lineTo(x,y)
+  plot.strokeStyle = '#58e0bd'
+  plot.lineWidth = 3
+  plot.stroke()
+  plot.textAlign = 'center'
+  plot.font = 'bold 13px monospace'
+  path.forEach(([x,y],i)=>{
+    plot.fillStyle = i===2 ? '#ffc267' : '#58e0bd'
+    plot.beginPath()
+    plot.arc(x,y,i===2?14:11,0,2*Math.PI)
+    plot.fill()
+    plot.fillStyle = '#11212c'
+    plot.fillText(i+1,x,y+4)
+  })
+  plot.fillStyle = 'white'
+  plot.font = '24px system-ui'
+  plot.fillText('▲',200,310)
+  el('distance').textContent = points.length ? 'Điểm 3 ≈ '+(Math.hypot(...points[2])*scale).toFixed(2)+' m' : ''
+}
+
+function render(d){
+  drawCamera()
+  trajectory(d)
+  el('state').textContent = d.demo?'● Mô phỏng':d.goal?'Đã đến đích · Ảnh cuối':'● Trực tiếp'
+  el('person').textContent = d.box?'Phát hiện người':'Không phát hiện người'
+  el('fps').textContent = lastStamp && d.stamp>lastStamp ? (1/(d.stamp-lastStamp)).toFixed(1)+' FPS' : ''
+  lastStamp = d.stamp
+  const stats = {'YOLOv5':d.yolo.toFixed(1)+' ms','GNM':d.gnm.toFixed(1)+' ms',
+    'Posterior':(d.posterior*100).toFixed(1)+'%','Waypoint':d.points.length,
+    'Vận tốc tiến':d.v.toFixed(2)+' m/s','Vận tốc góc':d.w.toFixed(2)+' rad/s'}
+  el('stats').innerHTML = Object.entries(stats).map(([k,v])=>'<div><dt>'+k+'</dt><dd>'+v+'</dd></div>').join('')
+  const title = 'Node '+d.node+' → '+d.subgoal+' / '+d.count+' ảnh'
+  if(el('nodes').textContent===title) return
+  el('nodes').textContent = title
+  const start = Math.max(0,Math.min(d.node-2,d.count-5))
+  el('route').replaceChildren()
+  for(let i=start;i<Math.min(d.count,start+5);i++){
+    const tile = document.createElement('figure')
+    tile.className = i===d.node?'here':i===d.subgoal?'next':''
+    tile.innerHTML = '<img alt="" src="/map/'+i+'">'+i+(i===d.node?' • Nay':i===d.subgoal?' • Kế':'')
+    el('route').append(tile)
+  }
+}
+
+function reset(message){
+  sequence++
+  current = lastStamp = null
+  clearTimeout(timer)
+  camera.width = camera.width
+  plot.clearRect(0,0,400,340)
+  for(const id of ['person','fps','stats','distance','nodes','route']) el(id).replaceChildren()
+  el('state').textContent = message
+}
+
+let stream
+function connect(){
+  if(statusData.demo){
+    el('height').value = 4.5
+    el('pitch').value = 3
+    for(const input of document.querySelectorAll('#projection input')) input.oninput()
+  }
+stream = new EventSource('/events')
+stream.onopen = ()=>reset('Đang chờ inference…')
+stream.onerror = ()=>reset('Mất kết nối · Đang thử lại…')
+stream.onmessage = async event=>{
+  const id = ++sequence
+  const data = JSON.parse(event.data)
+  const image = new Image()
+  image.src = 'data:image/jpeg;base64,'+data.image
+  await image.decode()
+  if(id!==sequence) return
+  current = {...data,image}
+  render(current)
+  clearTimeout(timer)
+  if(!data.goal) timer = setTimeout(()=>reset('Dữ liệu quá hạn'),2500)
+}
+}
+let statusData, pending = false, errorText = ''
+function choices(id, items, preferred){
+  const select = el(id)
+  const key = JSON.stringify([items,preferred])
+  if(select.dataset.key===key) return
+  select.dataset.key = key
+  select.replaceChildren(...items.map(item=>new Option(item,item)))
+  if(!items.length) select.add(new Option('Chưa có dữ liệu',''))
+  if(items.includes(preferred)) select.value = preferred
+}
+
+async function refresh(){
+  const res = await fetch('/status')
+  if(!res.ok) throw Error('Không đọc được trạng thái')
+  const s = statusData = await res.json()
+  const busy = s.mode!=='idle'
+  const viewing = s.frame
+  el('kind').textContent = s.demo?'Mô phỏng':s.mode==='teach'?'Điều khiển bằng tay cầm':'JetBot'
+  el('menu').hidden = viewing
+  el('viewer').hidden = !viewing
+  el('stop').hidden = !['live','goal','teach'].includes(s.mode)
+  el('stop').textContent = {teach:'Kết thúc Teach',live:'Dừng định vị',goal:'Về menu'}[s.mode] || 'Dừng'
+  choices('runs',s.runs)
+  choices('routes',s.routes,s.selected)
+  for(const id of ['runs','routes','teach','map','live']) el(id).disabled = busy
+  el('map').disabled ||= !s.runs.length
+  el('live').disabled ||= !s.routes.length
+  el('note').textContent = errorText || s.message || (s.demo?'Chế độ mô phỏng không ghi dữ liệu lên robot.':'Định vị live chỉ xem, không chạy motor.')
+  if(viewing){
+    if(!stream) connect()
+  }else{
+    if(stream){stream.close(); stream=null}
+    reset({idle:'Sẵn sàng',teach:'● Teach đang chạy',map:'Đang tạo topomap…',live:'Đang chờ camera và inference…'}[s.mode])
+  }
+}
+
+async function poll(){
+  if(pending) return
+  pending = true
+  try{await refresh()}
+  catch{el('state').textContent = 'Mất kết nối với JetBot'}
+  finally{pending = false}
+}
+for(const action of ['teach','map','live','stop']){
+  el(action).onclick = async ()=>{
+    if(!statusData || (action==='teach' && !statusData.demo &&
+        !confirm('Teach sẽ khởi động điều khiển motor bằng tay cầm. Đã thả L1 và đưa cần về giữa?'))) return
+    const name = action==='map'?el('runs').value:el('routes').value
+    errorText = ''
+    try{
+      const res = await fetch('/'+action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name})})
+      if(!res.ok) errorText = await res.text()
+    }catch{errorText='Không gửi được lệnh. Kiểm tra kết nối.'}
+    await poll()
+  }
+}
+poll()
+setInterval(poll,1000)
+</script>
+</html>
