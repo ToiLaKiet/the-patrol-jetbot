@@ -1,0 +1,71 @@
+"""Exercise the live path without Jetson hardware or a listening socket."""
+import base64
+import json
+import time
+import unittest
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+
+import main
+import numpy as np
+from navigation.pd_controller import waypoint_to_velocity
+
+
+class ViewerTest(unittest.TestCase):
+    def test_workflow(self):
+        flow = main.Workflow(SimpleNamespace(demo=True, topomap_dir=None))
+        with self.assertRaises(ValueError):
+            flow.command("live", "../outside")
+        flow.command("teach", "")
+        with self.assertRaises(ValueError):
+            flow.command("live", "route_demo")
+        flow.command("stop", "")
+        flow.execute(None)
+        flow.mode = "idle"
+        name = flow.status()["runs"][0]
+        flow.command("map", name)
+        flow.execute(None)
+        flow.mode = "idle"
+        flow.command("live", name)
+        self.assertEqual(flow.status()["selected"], name)
+        self.assertFalse(flow.stop.is_set())
+
+    def test_frame_alignment_and_goal(self):
+        camera = Mock()
+        camera.get_observation.side_effect = lambda: (time.monotonic(), frame.copy())
+        frame = np.zeros((32, 32, 3), np.uint8)
+        detector = Mock()
+        detector.detect.side_effect = [(True, (1, 2, 20, 30), .9), (False, None, None)]
+        localizer = Mock(map_paths=["0.jpg", "1.jpg"])
+        localizer.localize.side_effect = [[1, 0], [0, 1]]
+        planner = Mock(context_size=0, num_waypoints=5)
+        planner.predict.return_value = np.ones((5, 4), np.float32)
+        args = SimpleNamespace(max_v=.2, max_w=1, frame_rate=100)
+        server = main.Dashboard.__new__(main.Dashboard)
+        server.flow = SimpleNamespace(stop=main.threading.Event())
+        server.changed = main.threading.Condition()
+        packets = []
+
+        def capture(**data):
+            main.Dashboard.publish(server, **data)
+            packets.append(json.loads(server.latest[6:]))
+
+        server.publish = capture
+        with patch.dict("sys.modules", {"hardware.camera": SimpleNamespace(JetCamera=lambda: camera)}), \
+                patch("humandetector.human_detector.HumanDetector", return_value=detector), \
+                patch("navigation.images.read_frame", return_value=frame), \
+                patch.object(main, "build_stack", return_value=(localizer, planner, waypoint_to_velocity)):
+            main.live(server, args)
+
+        first, goal = packets
+        self.assertEqual(first["box"], [1, 2, 20, 30])
+        self.assertEqual(first["points"], [[1, 1]] * 5)
+        self.assertTrue(base64.b64decode(first["image"]).startswith(b"\xff\xd8"))
+        self.assertTrue(goal["goal"])
+        self.assertIsNone(goal["box"])
+        self.assertEqual(goal["points"], [])
+        camera.stop.assert_called_once()
+
+
+if __name__ == "__main__":
+    unittest.main()
