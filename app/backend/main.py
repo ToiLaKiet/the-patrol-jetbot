@@ -31,6 +31,9 @@ ROBOT = ROOT / "robot"
 
 
 class DriveSession:
+    STARTUP_TIMEOUT = 10.0
+    CONTROL_TIMEOUT = 1.5
+
     def __init__(self, args, settings):
         self.options = {}
         limits = dict(max_v=args.max_v, max_w=args.max_w, wheelbase=None,
@@ -44,20 +47,42 @@ class DriveSession:
             self.options[key] = value
         self.token = secrets.token_hex(16)
         self.connected = threading.Event()
-        self.deadline = time.monotonic() + 2
+        self.armed = False
+        self.last_pulse = time.monotonic()
         self.lock = threading.Lock()
+
+    @property
+    def deadline(self):
+        timeout = self.CONTROL_TIMEOUT if self.armed else self.STARTUP_TIMEOUT
+        return self.last_pulse + timeout
 
     def heartbeat(self, token):
         with self.lock:
             now = time.monotonic()
             if token != self.token or now >= self.deadline:
                 raise ValueError("Phiên điều khiển hết hạn.")
-            self.deadline = now + 1.5
+            self.last_pulse = now
             self.connected.set()
+
+    def arm(self, stop):
+        # Require a new pulse after slow imports and model loading.
+        self.connected.clear()
+        while not stop.is_set():
+            self.check()
+            if self.connected.wait(.05):
+                with self.lock:
+                    if time.monotonic() - self.last_pulse < self.CONTROL_TIMEOUT:
+                        self.armed = True
+                        return not stop.is_set()
+                    self.connected.clear()
+        return False
 
     def check(self):
         with self.lock:
             if time.monotonic() >= self.deadline:
+                if not self.armed:
+                    raise RuntimeError("Hết thời gian chờ tín hiệu từ tab tự hành khi khởi động. "
+                                       "Giữ tab ở phía trước và kiểm tra kết nối SSH.")
                 raise RuntimeError("Mất kết nối điều khiển. Đã hủy tự hành.")
 
 
@@ -320,10 +345,6 @@ def prediction(result, scale):
 
 
 def drive_route(server, args, session):
-    from hardware.patroljet import PatrolJet
-    from humandetector.human_detector import HumanDetector
-    from safety.safety import SafetyConfig, SafetyLayer
-
     def should_stop():
         if server.flow.stop.is_set():
             return True
@@ -333,6 +354,10 @@ def drive_route(server, args, session):
     while not session.connected.wait(.05):
         if should_stop():
             return
+    from hardware.patroljet import PatrolJet
+    from humandetector.human_detector import HumanDetector
+    from safety.safety import SafetyConfig, SafetyLayer
+
     options = session.options.copy()
     duty = options.pop("max_duty")
     scale = options["max_v"] / args.frame_rate
@@ -347,7 +372,7 @@ def drive_route(server, args, session):
         return
     localizer, planner, controller = load_navigation(server, args)
     detector = HumanDetector()
-    if should_stop():
+    if should_stop() or not session.arm(server.flow.stop):
         return
     robot = PatrolJet("Patrol-01", max_duty=duty)
     try:
