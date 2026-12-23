@@ -54,7 +54,7 @@ class ViewerTest(unittest.TestCase):
         with patch.dict("sys.modules", {"hardware.camera": SimpleNamespace(JetCamera=lambda: camera)}), \
                 patch("humandetector.human_detector.HumanDetector", return_value=detector), \
                 patch("navigation.images.read_frame", return_value=frame), \
-                patch.object(main, "build_stack", return_value=(localizer, planner, waypoint_to_velocity)):
+                patch("navigation.main.build_stack", return_value=(localizer, planner, waypoint_to_velocity)):
             main.live(server, args)
 
         first, goal = packets
