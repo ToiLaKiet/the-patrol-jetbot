@@ -41,6 +41,9 @@ details{padding:0 20px 16px;color:#adc0ce;font-size:13px}
 summary{cursor:pointer}
 details label{display:grid;grid-template-columns:1fr 42% 54px;align-items:center;margin-top:10px}
 output{text-align:right;color:var(--mint)}
+#logs{margin-top:16px;padding:14px 20px;border:1px solid #28343e;border-radius:16px;background:#121a22}
+#logs summary{color:#edf4f7;font-weight:650}
+#log-output{max-height:320px;overflow:auto;margin:12px 0 0;padding:12px;background:#060a0d;border-radius:9px;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.5 monospace}
 </style>
 <header><strong><span>◈</span> Patrol / JetBot</strong><small id="kind"></small><div id="state"></div><button hidden id="stop">Dừng</button></header>
 <div id="menu">
@@ -81,6 +84,11 @@ output{text-align:right;color:var(--mint)}
 <section><h2>Tuyến đường <span id="nodes"></span></h2><div id="route"></div></section>
 <section><h2>Kết quả inference <span>Dự đoán</span></h2><dl id="stats"></dl></section>
 </main>
+<details id="logs" hidden>
+<summary>Log JetBot</summary>
+<small id="log-status" role="status"></small>
+<pre id="log-output" tabindex="0" aria-label="Log JetBot"></pre>
+</details>
 <script>
 const el = id => document.getElementById(id)
 const camera = el('camera'), plot = el('plot').getContext('2d')
@@ -279,6 +287,7 @@ async function refresh(){
   el('kind').textContent = s.demo?'Mô phỏng':s.mode==='teach'?'Điều khiển bằng tay cầm':'JetBot'
   el('menu').hidden = viewing
   el('viewer').hidden = !viewing
+  el('logs').hidden = !s.logs
   el('stop').hidden = !['live','goal','teach'].includes(s.mode)
   el('stop').textContent = {teach:'Kết thúc Teach',live:'Dừng định vị',goal:'Về menu'}[s.mode] || 'Dừng'
   choices('runs',s.runs)
@@ -302,6 +311,30 @@ async function poll(){
   catch{el('state').textContent = 'Mất kết nối với JetBot'}
   finally{pending = false}
 }
+
+let readingLog = false
+async function refreshLog(){
+  if(readingLog || el('logs').hidden || !el('logs').open) return
+  readingLog = true
+  try{
+    const res = await fetch('/logs')
+    if(!res.ok) throw Error('Không đọc được log')
+    const text = await res.text()
+    const output = el('log-output')
+    if(output.textContent !== text){
+      const atEnd = output.scrollHeight - output.scrollTop - output.clientHeight < 16
+      output.textContent = text
+      if(atEnd) output.scrollTop = output.scrollHeight
+    }
+    el('log-status').textContent = text ? '' : 'Chưa có log.'
+  }catch{
+    el('log-status').textContent = 'Không đọc được log. Đang thử lại…'
+  }finally{
+    readingLog = false
+  }
+}
+el('logs').addEventListener('toggle',refreshLog)
+
 for(const action of ['teach','map','live','stop']){
   el(action).onclick = async ()=>{
     if(!statusData || (action==='teach' && !statusData.demo &&
@@ -317,5 +350,6 @@ for(const action of ['teach','map','live','stop']){
 }
 poll()
 setInterval(poll,1000)
+setInterval(refreshLog,1000)
 </script>
 </html>

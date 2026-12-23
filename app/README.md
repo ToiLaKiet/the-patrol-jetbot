@@ -57,6 +57,19 @@ robot/.venv/bin/python app/backend/main.py --max-v "$MAX_V" --max-w "$MAX_W" --f
 
 Để xem từ laptop, chạy `ssh -N -L 8000:127.0.0.1:8000 user@jetbot` trên laptop với tài khoản và tên máy thực tế rồi mở cùng URL. Server chỉ nghe trên loopback.
 
+### Xem log trên dashboard
+
+Chạy từ thư mục gốc repo trên JetBot rồi mở **Log JetBot** trong giao diện. Ví dụ dưới dùng nút L1 số `6` và tunnel có cổng đích `8001`.
+
+```sh
+app_log=$(mktemp /tmp/patrol-jetbot.XXXXXX)
+PYTHONUNBUFFERED=1 robot/.venv/bin/python app/backend/main.py \
+  --max-v "$MAX_V" --max-w "$MAX_W" --port 8001 --l1-button 6 \
+  --log-file "$app_log" 2>&1 | tee "$app_log"
+```
+
+Khung log hiển thị đầu ra gần nhất của app, bao gồm Teach và GStreamer. Bạn vẫn có thể xem cùng nội dung trong terminal chạy app. Tùy chọn này dành cho dashboard JetBot qua SSH.
+
 Có thể thêm --topomap-dir robot/topomaps/route_a để chọn trước tuyến. Khi định vị, app tự mở camera và nạp model. Không chạy đồng thời với phiên navigation đang dùng camera. Chỉ Teach khởi tạo motor. Vận tốc hiển thị là dự đoán của controller.
 
 YOLO và GNM xử lý tuần tự. Sau khi đủ ảnh context, mỗi sự kiện SSE gửi một JPEG và kết quả tương ứng. FPS phụ thuộc tốc độ inference. Khi đến node cuối, app đóng camera và giữ ảnh cuối tới khi bấm Về menu.
