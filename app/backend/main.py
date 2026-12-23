@@ -34,9 +34,9 @@ class DriveSession:
     STARTUP_TIMEOUT = 10.0
     CONTROL_TIMEOUT = 1.5
 
-    def __init__(self, args, settings):
+    def __init__(self, settings):
         self.options = {}
-        limits = dict(max_v=args.max_v, max_w=args.max_w, wheelbase=None,
+        limits = dict(max_v=None, max_w=None, wheelbase=None,
                       v_full=None, min_posterior=1, max_duty=0.1)
         for key, limit in limits.items():
             value = settings.get(key)
@@ -155,7 +155,7 @@ class Workflow:
                 self.source = runs[name]
                 self.destination = ROBOT/"topomaps"/name
             elif action == "drive" and not self.args.demo and name in routes:
-                self.drive = DriveSession(self.args, data)
+                self.drive = DriveSession(data)
                 self.args.topomap_dir = routes[name]
             elif action == "live" and name in routes:
                 self.args.topomap_dir = routes[name] or Path(name)

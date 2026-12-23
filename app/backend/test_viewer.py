@@ -19,10 +19,10 @@ class ViewerTest(unittest.TestCase):
         parser = argparse.ArgumentParser()
         add_navigation_options(parser)
         args = parser.parse_args(["--command-timeout", "5", "--startup-timeout", "90"])
-        args.max_v, args.max_w, args.frame_rate = 1, .5, 5
-        settings = dict(max_v=.05, max_w=.4, wheelbase=.1, v_full=.5,
+        args.max_v, args.max_w, args.frame_rate = .1, .6, 5
+        settings = dict(max_v=.2, max_w=.8, wheelbase=.1, v_full=.5,
                         min_posterior=.6, max_duty=.1)
-        session = main.DriveSession(args, settings)
+        session = main.DriveSession(settings)
         session.heartbeat(session.token)
         server = SimpleNamespace(flow=SimpleNamespace(stop=main.threading.Event()))
         robot = Mock()
@@ -35,17 +35,17 @@ class ViewerTest(unittest.TestCase):
                 patch.object(session, "arm", return_value=True):
             main.drive_route(server, args, session)
         self.assertEqual(robot.safety.cfg.cmd_timeout, 5)
-        self.assertEqual(robot.safety.cfg.v_max, .05)
-        self.assertEqual(args.max_v, 1)
+        self.assertEqual(robot.safety.cfg.v_max, .2)
+        self.assertEqual(robot.safety.cfg.w_max, .8)
+        self.assertEqual(args.max_v, .1)
         self.assertEqual(robot.run_navigation.call_args[1]["startup_timeout"], 90)
         robot.close.assert_called_once()
 
     def test_queued_heartbeat_cannot_start_motors(self):
-        args = SimpleNamespace(max_v=.05, max_w=.4)
         options = dict(max_v=.05, max_w=.4, wheelbase=.1, v_full=.5,
                        min_posterior=.6, max_duty=.1)
         with patch("main.time.monotonic", return_value=0) as clock:
-            session = main.DriveSession(args, options)
+            session = main.DriveSession(options)
             session.heartbeat(session.token)
             session.begin_loading()
             clock.return_value = 30
@@ -61,11 +61,10 @@ class ViewerTest(unittest.TestCase):
             self.assertFalse(session.connected.is_set())
 
     def test_slow_start_requires_new_pulse_then_enforces_drive_timeout(self):
-        args = SimpleNamespace(max_v=.05, max_w=.4)
         options = dict(max_v=.05, max_w=.4, wheelbase=.1, v_full=.5,
                        min_posterior=.6, max_duty=.1)
         with patch("main.time.monotonic", return_value=0) as clock:
-            session = main.DriveSession(args, options)
+            session = main.DriveSession(options)
             session.heartbeat(session.token)
             session.begin_loading()
             clock.return_value = 35
@@ -99,7 +98,8 @@ class ViewerTest(unittest.TestCase):
             demo.command("drive", "route_demo", settings)
         flow = main.Workflow(SimpleNamespace(demo=False, topomap_dir=main.Path("route"),
                                              max_v=.05, max_w=.4))
-        for invalid in ({}, dict(settings, max_v=.2), dict(settings, max_duty=.11),
+        for invalid in ({}, dict(settings, max_v=0), dict(settings, max_w=-1),
+                        dict(settings, max_w=float("inf")), dict(settings, max_duty=.11),
                         dict(settings, wheelbase=float("nan")), dict(settings, min_posterior=0)):
             with self.assertRaises(ValueError):
                 flow.command("drive", "route", invalid)

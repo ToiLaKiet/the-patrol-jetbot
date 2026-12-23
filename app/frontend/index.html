@@ -367,10 +367,9 @@ async function refresh(){
     el('route-mode').textContent = 'Tự hành'
     el('live').textContent = 'Chỉ xem định vị'
     el('live').classList.add('preview')
-    for(const [key,limit] of Object.entries(s.limits)){
+    for(const [key,value] of Object.entries(s.limits)){
       const input = settings.elements.namedItem(key)
-      if(!input.max || input.valueAsNumber > limit) input.value = limit
-      input.max = limit
+      if(input.defaultValue === '') input.defaultValue = value
     }
   }
   el('drive').hidden = s.demo

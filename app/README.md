@@ -49,7 +49,7 @@ Trong demo mọi thao tác chỉ mô phỏng trong bộ nhớ. Chọn **Định 
 
 ### Chạy tự hành trên JetBot
 
-Chọn tuyến và mở **Thiết lập tự hành**. Khi tải trang, dashboard điền tốc độ tiến và tốc độ góc theo `--max-v` và `--max-w`, mặc định 0,1 m/s và 0,6 rad/s. Bạn có thể giảm tốc độ trên giao diện trước khi chạy. Sau khi đổi cờ khởi động, tải lại trang để lấy giá trị mới.
+Chọn tuyến và mở **Thiết lập tự hành**. Khi tải trang, dashboard điền tốc độ tiến và tốc độ góc theo `--max-v` và `--max-w`, mặc định 0,1 m/s và 0,6 rad/s. Bạn có thể tăng hoặc giảm hai giá trị trên giao diện trước khi chạy. Giá trị nhập sẽ là giới hạn tốc độ cho phiên tự hành. Sau khi đổi cờ khởi động, tải lại trang để lấy giá trị mới.
 
 Các ô còn lại dùng ví dụ `route_h` trong README gốc với khoảng cách hai bánh 0,10 m, tốc độ bánh ở duty 1 là 0,50 m/s, posterior tối thiểu 0,10 và duty tối đa 0,10. Kiểm tra [hiệu chỉnh theo robot và tuyến](../robot/src/navigation/README.md) trước khi chạy.
 
@@ -65,7 +65,7 @@ YOLO chạy song song và ghi log khi phát hiện người. Robot chưa tự tr
 
 ## Camera thật
 
-Dùng môi trường Python của robot với JetPack, TensorRT, PyTorch CUDA và các checkpoint hiện có. Có thể thêm `--max-v` và `--max-w` để đổi giới hạn tốc độ.
+Dùng môi trường Python của robot với JetPack, TensorRT, PyTorch CUDA và các checkpoint hiện có. Có thể thêm `--max-v` và `--max-w` để đổi tốc độ điền sẵn.
 
 ```sh
 robot/.venv/bin/python app/backend/main.py
