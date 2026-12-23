@@ -47,42 +47,61 @@ class DriveSession:
             self.options[key] = value
         self.token = secrets.token_hex(16)
         self.connected = threading.Event()
-        self.armed = False
+        self.phase = "waiting"
+        self.challenge = None
         self.last_pulse = time.monotonic()
+        self.deadline = self.last_pulse + self.STARTUP_TIMEOUT
         self.lock = threading.Lock()
 
-    @property
-    def deadline(self):
-        timeout = self.CONTROL_TIMEOUT if self.armed else self.STARTUP_TIMEOUT
-        return self.last_pulse + timeout
-
-    def heartbeat(self, token):
+    def heartbeat(self, token, reply=None):
         with self.lock:
             now = time.monotonic()
             if token != self.token or now >= self.deadline:
                 raise ValueError("Phiên điều khiển hết hạn.")
+            if self.phase == "confirming":
+                if reply != self.challenge:
+                    return self.challenge
+                self.phase = "armed"
+            if self.phase == "armed":
+                self.deadline = now + self.CONTROL_TIMEOUT
+            elif self.phase == "waiting":
+                self.deadline = now + self.STARTUP_TIMEOUT
             self.last_pulse = now
             self.connected.set()
 
+    def begin_loading(self):
+        with self.lock:
+            if not self.connected.is_set() or time.monotonic() >= self.deadline:
+                raise RuntimeError("Chưa kết nối được với tab tự hành.")
+            self.phase = "loading"
+            self.deadline = math.inf
+        print("Tự hành: đang nạp thư viện và model, motor chưa khởi tạo.", flush=True)
+
     def arm(self, stop):
-        # Require a new pulse after slow imports and model loading.
-        self.connected.clear()
+        # A pulse queued during loading cannot acknowledge this new challenge.
+        with self.lock:
+            now = time.monotonic()
+            gap = now - self.last_pulse
+            self.phase = "confirming"
+            self.challenge = secrets.token_hex(16)
+            self.connected.clear()
+            self.deadline = now + self.STARTUP_TIMEOUT
+        print("Tự hành: đã nạp model, tín hiệu gần nhất cách {:.1f}s. Chờ tab xác nhận.".format(gap),
+              flush=True)
         while not stop.is_set():
             self.check()
             if self.connected.wait(.05):
-                with self.lock:
-                    if time.monotonic() - self.last_pulse < self.CONTROL_TIMEOUT:
-                        self.armed = True
-                        return not stop.is_set()
-                    self.connected.clear()
+                self.check()
+                return not stop.is_set()
         return False
 
     def check(self):
         with self.lock:
             if time.monotonic() >= self.deadline:
-                if not self.armed:
-                    raise RuntimeError("Hết thời gian chờ tín hiệu từ tab tự hành khi khởi động. "
-                                       "Giữ tab ở phía trước và kiểm tra kết nối SSH.")
+                if self.phase == "confirming":
+                    raise RuntimeError("Tab chưa xác nhận sau khi nạp model. Tải lại dashboard và thử lại.")
+                if self.phase != "armed":
+                    raise RuntimeError("Chưa nhận được tín hiệu đầu tiên từ tab tự hành.")
                 raise RuntimeError("Mất kết nối điều khiển. Đã hủy tự hành.")
 
 
@@ -123,8 +142,7 @@ class Workflow:
         data = data or {}
         with self.lock:
             if action == "heartbeat" and self.mode == "drive" and not self.stop.is_set():
-                self.drive.heartbeat(data.get("token"))
-                return
+                return self.drive.heartbeat(data.get("token"), data.get("reply"))
             if action == "stop" and self.mode in ("teach", "live", "drive", "goal"):
                 self.stop.set()
                 if self.mode == "goal":
@@ -265,7 +283,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         if token:
             self.respond("application/json")
-            self.wfile.write(json.dumps(dict(token=token)).encode())
+            key = "challenge" if self.path == "/heartbeat" else "token"
+            self.wfile.write(json.dumps({key: token}).encode())
             return
         self.send_response(204)
         self.end_headers()
@@ -354,6 +373,9 @@ def drive_route(server, args, session):
     while not session.connected.wait(.05):
         if should_stop():
             return
+    if server.flow.stop.is_set():
+        return
+    session.begin_loading()
     from hardware.patroljet import PatrolJet
     from humandetector.human_detector import HumanDetector
     from safety.safety import SafetyConfig, SafetyLayer
@@ -368,11 +390,13 @@ def drive_route(server, args, session):
             server.publish(frame, session=session, drive=True, box=None, score=None, yolo=None,
                            **prediction(result, scale))
 
-    if should_stop():
+    if server.flow.stop.is_set():
         return
     localizer, planner, controller = load_navigation(server, args)
+    if server.flow.stop.is_set():
+        return
     detector = HumanDetector()
-    if should_stop() or not session.arm(server.flow.stop):
+    if server.flow.stop.is_set() or not session.arm(server.flow.stop):
         return
     robot = PatrolJet("Patrol-01", max_duty=duty)
     try:

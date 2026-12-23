@@ -12,6 +12,26 @@ from navigation.pd_controller import waypoint_to_velocity
 
 
 class ViewerTest(unittest.TestCase):
+    def test_queued_heartbeat_cannot_start_motors(self):
+        args = SimpleNamespace(max_v=.05, max_w=.4)
+        options = dict(max_v=.05, max_w=.4, wheelbase=.1, v_full=.5,
+                       min_posterior=.6, max_duty=.1)
+        with patch("main.time.monotonic", return_value=0) as clock:
+            session = main.DriveSession(args, options)
+            session.heartbeat(session.token)
+            session.begin_loading()
+            clock.return_value = 30
+
+            def queued_pulse(timeout):
+                session.heartbeat(session.token)
+                clock.return_value = 40
+                return False
+
+            with patch.object(session.connected, "wait", side_effect=queued_pulse):
+                with self.assertRaisesRegex(RuntimeError, "chưa xác nhận"):
+                    session.arm(main.threading.Event())
+            self.assertFalse(session.connected.is_set())
+
     def test_slow_start_requires_new_pulse_then_enforces_drive_timeout(self):
         args = SimpleNamespace(max_v=.05, max_w=.4)
         options = dict(max_v=.05, max_w=.4, wheelbase=.1, v_full=.5,
@@ -19,20 +39,25 @@ class ViewerTest(unittest.TestCase):
         with patch("main.time.monotonic", return_value=0) as clock:
             session = main.DriveSession(args, options)
             session.heartbeat(session.token)
-            clock.return_value = 4
+            session.begin_loading()
+            clock.return_value = 35
             session.check()
             stop = main.threading.Event()
 
             def new_pulse(timeout):
                 self.assertFalse(session.connected.is_set())
-                session.heartbeat(session.token)
+                challenge = session.heartbeat(session.token)
+                self.assertFalse(session.connected.is_set())
+                session.heartbeat(session.token, "stale")
+                self.assertFalse(session.connected.is_set())
+                session.heartbeat(session.token, challenge)
                 return True
 
             with patch.object(session.connected, "wait", side_effect=new_pulse):
                 self.assertTrue(session.arm(stop))
-            clock.return_value = 5.49
+            clock.return_value = 36.49
             session.check()
-            clock.return_value = 5.51
+            clock.return_value = 36.51
             with self.assertRaises(RuntimeError):
                 session.check()
             with self.assertRaises(ValueError):

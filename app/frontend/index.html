@@ -302,7 +302,12 @@ async function heartbeat(){
   const token = controlToken
   sendingPulse = true
   try{
-    const res = await post('heartbeat',{token})
+    let res = await post('heartbeat',{token})
+    if(res.status===200){
+      const {challenge} = await res.json()
+      if(token!==controlToken || document.hidden) return
+      res = await post('heartbeat',{token,reply:challenge})
+    }
     if(!res.ok && token===controlToken) controlToken = ''
   }catch{
     el('state').textContent = 'Mất kết nối điều khiển'
