@@ -49,7 +49,9 @@ Trong demo mọi thao tác chỉ mô phỏng trong bộ nhớ. Chọn **Định 
 
 ### Chạy tự hành trên JetBot
 
-Chọn tuyến và mở **Thiết lập tự hành**. Dashboard điền sẵn theo ví dụ `route_h` trong README gốc với tốc độ tiến 0,05 m/s, tốc độ góc 0,40 rad/s, khoảng cách hai bánh 0,10 m, tốc độ bánh ở duty 1 là 0,50 m/s, posterior tối thiểu 0,10 và duty tối đa 0,10. Kiểm tra [hiệu chỉnh theo robot và tuyến](../robot/src/navigation/README.md) trước khi chạy. Hai cờ `--max-v` và `--max-w` đặt giới hạn trên cho các ô tốc độ.
+Chọn tuyến và mở **Thiết lập tự hành**. Khi tải trang, dashboard điền tốc độ tiến và tốc độ góc theo `--max-v` và `--max-w`, mặc định 0,05 m/s và 0,40 rad/s. Bạn có thể giảm tốc độ trên giao diện trước khi chạy. Sau khi đổi cờ khởi động, tải lại trang để lấy giá trị mới.
+
+Các ô còn lại dùng ví dụ `route_h` trong README gốc với khoảng cách hai bánh 0,10 m, tốc độ bánh ở duty 1 là 0,50 m/s, posterior tối thiểu 0,10 và duty tối đa 0,10. Kiểm tra [hiệu chỉnh theo robot và tuyến](../robot/src/navigation/README.md) trước khi chạy.
 
 Dashboard và CLI dùng chung `run_motor_navigation()` trong `robot/src/navigation/main.py`. Dashboard mặc định dùng `--command-timeout 5 --startup-timeout 90` theo ví dụ `route_h`. CLI của robot mặc định dùng 1 và 30 giây. Tăng `--command-timeout` cũng kéo dài thời gian motor có thể chạy theo lệnh cũ. Log `LIVE` in hai giá trị khi bắt đầu tự hành.
 

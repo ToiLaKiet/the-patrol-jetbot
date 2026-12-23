@@ -73,14 +73,14 @@ output{text-align:right;color:var(--mint)}
 <form id="settings" hidden>
 <h2>Tự hành bằng motor</h2>
 <fieldset>
-<label>Tốc độ tiến tối đa (m/s)<input name="max_v" type="number" required min="0.000001" step="any" value="0.05"></label>
-<label>Tốc độ góc tối đa (rad/s)<input name="max_w" type="number" required min="0" step="any" value="0.40"></label>
+<label>Tốc độ tiến tối đa (m/s)<input name="max_v" type="number" required min="0.000001" step="any"></label>
+<label>Tốc độ góc tối đa (rad/s)<input name="max_w" type="number" required min="0" step="any"></label>
 <label>Khoảng cách hai bánh (m)<input name="wheelbase" type="number" required min="0.000001" step="any" value="0.10"></label>
 <label>Tốc độ bánh ở duty 1 (m/s)<input name="v_full" type="number" required min="0.000001" step="any" value="0.50"></label>
 <label>Posterior tối thiểu (0–1)<input name="min_posterior" type="number" required min="0.000001" max="1" step="any" value="0.10"></label>
 <label>Duty tối đa (≤ 0.1)<input name="max_duty" type="number" required min="0.000001" max="0.1" step="any" value="0.10"></label>
 </fieldset>
-<p>Giá trị điền sẵn lấy từ ví dụ trong README. Kiểm tra hiệu chỉnh theo robot và tuyến trước khi chạy. Robot có thể tự di chuyển khi định vị đủ tin cậy. Phát hiện người chỉ ghi log. Giữ tab này mở và ở phía trước để duy trì điều khiển.</p>
+<p>Hai tốc độ lấy từ cấu hình khởi động app. Kiểm tra hiệu chỉnh theo robot và tuyến trước khi chạy. Robot có thể tự di chuyển khi định vị đủ tin cậy. Phát hiện người chỉ ghi log. Giữ tab này mở và ở phía trước để duy trì điều khiển.</p>
 <button id="start-drive" type="submit">Chạy tự hành</button>
 </form>
 <p id="note" role="status"></p>
@@ -369,7 +369,7 @@ async function refresh(){
     el('live').classList.add('preview')
     for(const [key,limit] of Object.entries(s.limits)){
       const input = settings.elements.namedItem(key)
-      if(!input.max && input.valueAsNumber > limit) input.value = limit
+      if(!input.max || input.valueAsNumber > limit) input.value = limit
       input.max = limit
     }
   }
