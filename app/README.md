@@ -49,20 +49,26 @@ Trong demo mọi thao tác chỉ mô phỏng trong bộ nhớ. Chọn **Định 
 
 ### Chạy tự hành trên JetBot
 
-Chạy app bằng lệnh trong mục Camera thật. Chọn tuyến, mở **Thiết lập tự hành** và nhập [thông số đã hiệu chỉnh](../robot/src/navigation/README.md). Tốc độ tối đa trên giao diện bị giới hạn bởi `--max-v` và `--max-w` của server. Duty tối đa là 0.1. Kiểm tra ngưỡng posterior khi đổi tuyến.
+Chọn tuyến và mở **Thiết lập tự hành**. Khi tải trang, dashboard điền tốc độ tiến và tốc độ góc theo `--max-v` và `--max-w`, mặc định 0,1 m/s và 0,6 rad/s. Bạn có thể tăng hoặc giảm hai giá trị trên giao diện trước khi chạy. Giá trị nhập sẽ là giới hạn tốc độ cho phiên tự hành. Sau khi đổi cờ khởi động, tải lại trang để lấy giá trị mới.
+
+Các ô còn lại dùng ví dụ `route_h` trong README gốc với khoảng cách hai bánh 0,10 m, tốc độ bánh ở duty 1 là 0,50 m/s, posterior tối thiểu 0,10 và duty tối đa 0,10. Kiểm tra [hiệu chỉnh theo robot và tuyến](../robot/src/navigation/README.md) trước khi chạy.
+
+Dashboard và CLI dùng chung `run_motor_navigation()` trong `robot/src/navigation/main.py`. Dashboard mặc định dùng `--command-timeout 5 --startup-timeout 90` theo ví dụ `route_h`. CLI của robot mặc định dùng 1 và 30 giây. Tăng `--command-timeout` cũng kéo dài thời gian motor có thể chạy theo lệnh cũ. Log `LIVE` in hai giá trị khi bắt đầu tự hành.
 
 Kê bánh lên khi thử lần đầu. Bấm **Chạy tự hành** và xác nhận. Sau khi nạp model, mở camera và có waypoint đủ tin cậy, robot có thể di chuyển trước khi trình duyệt hiển thị ảnh đầu tiên. Nút **Dừng motor** gửi yêu cầu dừng. Khi đến đích, robot dừng và giữ ảnh cuối.
 
-Tab khởi chạy gửi tín hiệu mỗi 350 ms. Khi tab bị ẩn hoặc đóng, trình duyệt ngừng gửi. Trong lúc nạp thư viện và model, server cho phép khoảng cách tối đa 10 giây giữa các tín hiệu và yêu cầu một tín hiệu mới sau khi nạp xong. Từ trước khi khởi tạo motor, vòng điều khiển hủy phiên khi thiếu tín hiệu 1,5 giây. Cần khởi chạy lại để tiếp tục. Trong lúc nạp model, giao diện có thể chờ nạp xong mới về menu. Cơ chế dừng bằng phần mềm phụ thuộc vào tiến trình và driver còn hoạt động.
+Tab khởi chạy gửi tín hiệu mỗi 350 ms. Khi tab bị ẩn hoặc đóng, trình duyệt ngừng gửi. Server chờ tối đa 10 giây để nhận tín hiệu đầu tiên. Trong lúc nạp thư viện và model, motor chưa khởi tạo. Khi nạp xong, server gửi mã mới cho tab khởi chạy. Tab tự động phản hồi và phải hoàn tất trong 10 giây để cho phép khởi tạo motor. Cần cập nhật cả backend và frontend rồi tải lại trang.
+
+Sau khi xác nhận, vòng điều khiển hủy phiên khi thiếu tín hiệu 1,5 giây. Cần khởi chạy lại để tiếp tục. Trong lúc nạp model, giao diện có thể chờ nạp xong mới về menu. Cơ chế dừng bằng phần mềm phụ thuộc vào tiến trình và driver còn hoạt động.
 
 YOLO chạy song song và ghi log khi phát hiện người. Robot chưa tự tránh vật cản hoặc hỗ trợ tiếp quản bằng tay cầm khi tự hành.
 
 ## Camera thật
 
-Dùng môi trường Python của robot với JetPack, TensorRT, PyTorch CUDA và các checkpoint hiện có. Đặt MAX_V, MAX_W theo cấu hình navigation đã hiệu chỉnh.
+Dùng môi trường Python của robot với JetPack, TensorRT, PyTorch CUDA và các checkpoint hiện có. Có thể thêm `--max-v` và `--max-w` để đổi tốc độ điền sẵn.
 
 ```sh
-robot/.venv/bin/python app/backend/main.py --max-v "$MAX_V" --max-w "$MAX_W" --frame-rate 5
+robot/.venv/bin/python app/backend/main.py
 ```
 
 Để xem từ laptop, chạy `ssh -N -L 8000:127.0.0.1:8000 user@jetbot` trên laptop với tài khoản và tên máy thực tế rồi mở cùng URL. Server chỉ nghe trên loopback.
@@ -74,7 +80,7 @@ Chạy từ thư mục gốc repo trên JetBot rồi mở **Log JetBot** trong g
 ```sh
 app_log=$(mktemp /tmp/patrol-jetbot.XXXXXX)
 PYTHONUNBUFFERED=1 robot/.venv/bin/python app/backend/main.py \
-  --max-v "$MAX_V" --max-w "$MAX_W" --port 8001 --l1-button 6 \
+  --port 8001 --l1-button 6 \
   --log-file "$app_log" 2>&1 | tee "$app_log"
 ```
 

@@ -34,9 +34,9 @@ class DriveSession:
     STARTUP_TIMEOUT = 10.0
     CONTROL_TIMEOUT = 1.5
 
-    def __init__(self, args, settings):
+    def __init__(self, settings):
         self.options = {}
-        limits = dict(max_v=args.max_v, max_w=args.max_w, wheelbase=None,
+        limits = dict(max_v=None, max_w=None, wheelbase=None,
                       v_full=None, min_posterior=1, max_duty=0.1)
         for key, limit in limits.items():
             value = settings.get(key)
@@ -47,42 +47,61 @@ class DriveSession:
             self.options[key] = value
         self.token = secrets.token_hex(16)
         self.connected = threading.Event()
-        self.armed = False
+        self.phase = "waiting"
+        self.challenge = None
         self.last_pulse = time.monotonic()
+        self.deadline = self.last_pulse + self.STARTUP_TIMEOUT
         self.lock = threading.Lock()
 
-    @property
-    def deadline(self):
-        timeout = self.CONTROL_TIMEOUT if self.armed else self.STARTUP_TIMEOUT
-        return self.last_pulse + timeout
-
-    def heartbeat(self, token):
+    def heartbeat(self, token, reply=None):
         with self.lock:
             now = time.monotonic()
             if token != self.token or now >= self.deadline:
                 raise ValueError("Phiên điều khiển hết hạn.")
+            if self.phase == "confirming":
+                if reply != self.challenge:
+                    return self.challenge
+                self.phase = "armed"
+            if self.phase == "armed":
+                self.deadline = now + self.CONTROL_TIMEOUT
+            elif self.phase == "waiting":
+                self.deadline = now + self.STARTUP_TIMEOUT
             self.last_pulse = now
             self.connected.set()
 
+    def begin_loading(self):
+        with self.lock:
+            if not self.connected.is_set() or time.monotonic() >= self.deadline:
+                raise RuntimeError("Chưa kết nối được với tab tự hành.")
+            self.phase = "loading"
+            self.deadline = math.inf
+        print("Tự hành: đang nạp thư viện và model, motor chưa khởi tạo.", flush=True)
+
     def arm(self, stop):
-        # Require a new pulse after slow imports and model loading.
-        self.connected.clear()
+        # A pulse queued during loading cannot acknowledge this new challenge.
+        with self.lock:
+            now = time.monotonic()
+            gap = now - self.last_pulse
+            self.phase = "confirming"
+            self.challenge = secrets.token_hex(16)
+            self.connected.clear()
+            self.deadline = now + self.STARTUP_TIMEOUT
+        print("Tự hành: đã nạp model, tín hiệu gần nhất cách {:.1f}s. Chờ tab xác nhận.".format(gap),
+              flush=True)
         while not stop.is_set():
             self.check()
             if self.connected.wait(.05):
-                with self.lock:
-                    if time.monotonic() - self.last_pulse < self.CONTROL_TIMEOUT:
-                        self.armed = True
-                        return not stop.is_set()
-                    self.connected.clear()
+                self.check()
+                return not stop.is_set()
         return False
 
     def check(self):
         with self.lock:
             if time.monotonic() >= self.deadline:
-                if not self.armed:
-                    raise RuntimeError("Hết thời gian chờ tín hiệu từ tab tự hành khi khởi động. "
-                                       "Giữ tab ở phía trước và kiểm tra kết nối SSH.")
+                if self.phase == "confirming":
+                    raise RuntimeError("Tab chưa xác nhận sau khi nạp model. Tải lại dashboard và thử lại.")
+                if self.phase != "armed":
+                    raise RuntimeError("Chưa nhận được tín hiệu đầu tiên từ tab tự hành.")
                 raise RuntimeError("Mất kết nối điều khiển. Đã hủy tự hành.")
 
 
@@ -123,8 +142,7 @@ class Workflow:
         data = data or {}
         with self.lock:
             if action == "heartbeat" and self.mode == "drive" and not self.stop.is_set():
-                self.drive.heartbeat(data.get("token"))
-                return
+                return self.drive.heartbeat(data.get("token"), data.get("reply"))
             if action == "stop" and self.mode in ("teach", "live", "drive", "goal"):
                 self.stop.set()
                 if self.mode == "goal":
@@ -137,7 +155,7 @@ class Workflow:
                 self.source = runs[name]
                 self.destination = ROBOT/"topomaps"/name
             elif action == "drive" and not self.args.demo and name in routes:
-                self.drive = DriveSession(self.args, data)
+                self.drive = DriveSession(data)
                 self.args.topomap_dir = routes[name]
             elif action == "live" and name in routes:
                 self.args.topomap_dir = routes[name] or Path(name)
@@ -265,7 +283,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         if token:
             self.respond("application/json")
-            self.wfile.write(json.dumps(dict(token=token)).encode())
+            key = "challenge" if self.path == "/heartbeat" else "token"
+            self.wfile.write(json.dumps({key: token}).encode())
             return
         self.send_response(204)
         self.end_headers()
@@ -327,13 +346,10 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
 
-def load_navigation(server, args):
+def load_thumbnails(server, paths):
     from navigation.images import read_frame
-    from navigation.main import build_stack
 
-    localizer, planner, controller = build_stack(args)
-    server.maps = [jpeg(cv2.resize(read_frame(p), (128, 128))) for p in localizer.map_paths]
-    return localizer, planner, controller
+    server.maps = [jpeg(cv2.resize(read_frame(path), (128, 128))) for path in paths]
 
 
 def prediction(result, scale):
@@ -354,13 +370,19 @@ def drive_route(server, args, session):
     while not session.connected.wait(.05):
         if should_stop():
             return
-    from hardware.patroljet import PatrolJet
-    from humandetector.human_detector import HumanDetector
-    from safety.safety import SafetyConfig, SafetyLayer
+    if server.flow.stop.is_set():
+        return
+    session.begin_loading()
+    from navigation.main import run_motor_navigation
 
-    options = session.options.copy()
-    duty = options.pop("max_duty")
-    scale = options["max_v"] / args.frame_rate
+    options = argparse.Namespace(**{**vars(args), **session.options, "live": True})
+    scale = options.max_v / options.frame_rate
+
+    def before_start(paths):
+        if server.flow.stop.is_set():
+            return False
+        load_thumbnails(server, paths)
+        return session.arm(server.flow.stop)
 
     def show_prediction(frame, result):
         # Runs in the inference worker, outside the motor supervision loop.
@@ -368,35 +390,26 @@ def drive_route(server, args, session):
             server.publish(frame, session=session, drive=True, box=None, score=None, yolo=None,
                            **prediction(result, scale))
 
-    if should_stop():
-        return
-    localizer, planner, controller = load_navigation(server, args)
-    detector = HumanDetector()
-    if should_stop() or not session.arm(server.flow.stop):
-        return
-    robot = PatrolJet("Patrol-01", max_duty=duty)
-    try:
-        robot.safety = SafetyLayer(SafetyConfig(v_max=options["max_v"], w_max=options["max_w"]))
-        robot.run_navigation(localizer, planner, controller=controller, frame_rate=args.frame_rate,
-                             human_detector=detector, should_stop=should_stop,
-                             on_prediction=show_prediction, **options)
-    finally:
-        robot.close()
+    run_motor_navigation(options, before_start=before_start, should_stop=should_stop,
+                         on_prediction=show_prediction, warmup_detector=True)
 
 
 def live(server, args):
     from hardware.camera import JetCamera
     from humandetector.human_detector import HumanDetector
     from navigation.live.workers import observations
+    from navigation.main import build_stack
     from navigation.navigate import navigate
 
-    localizer, planner, controller = load_navigation(server, args)
+    localizer, planner, controller = build_stack(args)
+    load_thumbnails(server, localizer.map_paths)
     detector = HumanDetector()
     camera = JetCamera()
     sample = {}
 
     def frames():
-        for stamp, frame in observations(camera, server.flow.stop, args.frame_rate, 1, planner.context_size):
+        for stamp, frame in observations(camera, server.flow.stop, args.frame_rate,
+                                         args.command_timeout, planner.context_size):
             start = time.monotonic()
             _, box, score = detector.detect(frame)
             sample.update(frame=frame, box=box, score=score, yolo=(time.monotonic()-start)*1000)
@@ -407,7 +420,8 @@ def live(server, args):
             return
         camera.start()
         for result in navigate(frames(), localizer, planner, args.max_v, args.max_w,
-                               args.frame_rate, controller=controller):
+                               args.frame_rate, goal_node_idx=args.goal_node_idx, lookahead=args.lookahead,
+                               target_waypoint_idx=args.target_waypoint_idx, controller=controller):
             server.publish(**sample, **prediction(result, args.max_v / args.frame_rate))
     finally:
         camera.stop()
@@ -450,9 +464,14 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--demo", action="store_true")
     mode.add_argument("--topomap-dir", type=Path)
-    parser.add_argument("--max-v", type=float)
-    parser.add_argument("--max-w", type=float)
+    parser.add_argument("--max-v", type=float, default=0.1)
+    parser.add_argument("--max-w", type=float, default=0.6)
     parser.add_argument("--frame-rate", type=float, default=5)
+    # The hosted demo ships without robot/src.
+    if (ROBOT / "src/navigation/main.py").is_file():
+        from navigation.main import add_navigation_options
+        add_navigation_options(parser)
+        parser.set_defaults(command_timeout=5.0, startup_timeout=90.0)
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument("--demo-origin", help="URL HTTPS công khai của demo, không có đường dẫn.")
     parser.add_argument("--log-file", type=Path, help="File log của app JetBot để hiển thị trên dashboard.")
@@ -473,8 +492,6 @@ if __name__ == "__main__":
             valid_origin = False
         if not valid_origin:
             parser.error("--demo-origin cần URL dạng https://demo.example.com")
-    if not args.demo and (args.max_v is None or args.max_w is None):
-        parser.error("Cần --max-v và --max-w như cấu hình navigation")
     if not args.demo and (not all(math.isfinite(v) for v in (args.max_v, args.max_w, args.frame_rate))
                           or args.max_v <= 0 or args.max_w < 0 or args.frame_rate <= 0):
         parser.error("Cần max-v, frame-rate > 0 và max-w >= 0 hữu hạn.")

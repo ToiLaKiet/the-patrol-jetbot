@@ -12,6 +12,7 @@ class LiveState:
     first_result_deadline: float
     last_result: Optional[dict] = None
     startup_reason: Optional[str] = None
+    last_check: Optional[float] = None
 
 
 def start_camera(camera, camera_ready, state, startup_timeout):
@@ -19,7 +20,8 @@ def start_camera(camera, camera_ready, state, startup_timeout):
     started = time.monotonic()
     camera.start()
     # Driver startup must not consume the first-frame/waypoint budget.
-    state.first_result_deadline = time.monotonic() + startup_timeout
+    state.last_check = time.monotonic()
+    state.first_result_deadline = state.last_check + startup_timeout
     print("LIVE: camera mở sau {:.2f}s; chờ frame/waypoint đầu tối đa {:.1f}s.".format(
         time.monotonic() - started, startup_timeout), flush=True)
     camera_ready.set()
@@ -29,13 +31,17 @@ def check_live_state(camera, safety, state, camera_ready, startup_timeout):
     """Check camera and startup deadlines even when inference produces nothing."""
     frame_time = camera.last_frame_time
     now = time.monotonic()
+    interval = now - state.last_check if state.last_check is not None else 0.0
+    state.last_check = now
     if camera_ready.is_set():
         if frame_time is None and now > state.first_result_deadline:
             raise RuntimeError("CAMERA_LOST: chưa nhận callback frame đầu tiên sau khi mở camera.")
         if frame_time is not None and not 0 <= now - frame_time <= safety.cfg.cmd_timeout:
-            raise RuntimeError("CAMERA_LOST: callback frame đã dừng cập nhật; "
-                               "tuổi frame {:.2f}s, giới hạn {:.2f}s.".format(
-                                   now - frame_time, safety.cfg.cmd_timeout))
+            phase = "chờ lệnh đầu" if state.last_result is None else "đã nhận lệnh"
+            raise RuntimeError("CAMERA_LOST: tuổi frame {:.2f}s, giới hạn {:.2f}s. "
+                               "Luồng camera {}, khoảng cách hai lần kiểm tra {:.2f}s, {}.".format(
+                                   now - frame_time, safety.cfg.cmd_timeout,
+                                   getattr(camera, "capture_status", "không rõ"), interval, phase))
     if state.last_result is None and now > state.first_result_deadline:
         raise RuntimeError("INFERENCE_TIMEOUT: chưa nhận được waypoint hợp lệ đầu tiên sau {:.1f}s "
                            "({}); lý do gần nhất: {}.".format(
