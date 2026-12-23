@@ -43,9 +43,19 @@ Sau khi deploy, mở link `onrender.com` do Render cấp và chọn **Định v�
 
 1. **Teach** mở record_route.py bằng Python của app. Trên robot, kết nối tay cầm, đưa cần về giữa, thả L1 rồi xác nhận. Giữ L1 để lái. Thả L1 trước khi bấm **Kết thúc Teach**. Nút này gửi SIGINT như Ctrl+C. Đóng tab không kết thúc Teach. Có thể dùng --l1-button 6 nếu mapping của tay cầm yêu cầu.
 2. **Topomap** chọn phiên trong robot/teach rồi xuất ảnh cách nhau ít nhất 2 giây (luôn giữ ảnh cuối) vào robot/topomaps cùng tên phiên. Không ghi đè tuyến cũ.
-3. **Định vị live** chọn tuyến mới hoặc tuyến đã có. Dashboard hiện khi có kết quả đầu tiên. Bấm **Dừng định vị** để quay lại. Trong lúc nạp model, lệnh dừng có thể phải chờ nạp xong.
+3. **Tự hành** chọn tuyến mới hoặc tuyến đã có. **Chỉ xem định vị** mở camera và hiển thị dự đoán. **Thiết lập tự hành** mở phần hiệu chỉnh motor trên JetBot thật.
 
-Trong demo mọi thao tác chỉ mô phỏng trong bộ nhớ.
+Trong demo mọi thao tác chỉ mô phỏng trong bộ nhớ. Chọn **Định vị live** để xem tuyến mô phỏng.
+
+### Chạy tự hành trên JetBot
+
+Chạy app bằng lệnh trong mục Camera thật. Chọn tuyến, mở **Thiết lập tự hành** và nhập [thông số đã hiệu chỉnh](../robot/src/navigation/README.md). Tốc độ tối đa trên giao diện bị giới hạn bởi `--max-v` và `--max-w` của server. Duty tối đa là 0.1. Kiểm tra ngưỡng posterior khi đổi tuyến.
+
+Kê bánh lên khi thử lần đầu. Bấm **Chạy tự hành** và xác nhận. Sau khi nạp model, mở camera và có waypoint đủ tin cậy, robot có thể di chuyển trước khi trình duyệt hiển thị ảnh đầu tiên. Nút **Dừng motor** gửi yêu cầu dừng. Khi đến đích, robot dừng và giữ ảnh cuối.
+
+Tab khởi chạy gửi tín hiệu mỗi 350 ms. Khi tab bị ẩn hoặc đóng, trình duyệt ngừng gửi. Vòng điều khiển hủy phiên khi thiếu tín hiệu 1,5 giây. Cần khởi chạy lại để tiếp tục. Trong lúc nạp model, giao diện có thể chờ nạp xong mới về menu. Cơ chế dừng bằng phần mềm phụ thuộc vào tiến trình và driver còn hoạt động.
+
+YOLO chạy song song và ghi log khi phát hiện người. Robot chưa tự tránh vật cản hoặc hỗ trợ tiếp quản bằng tay cầm khi tự hành.
 
 ## Camera thật
 
@@ -70,9 +80,9 @@ PYTHONUNBUFFERED=1 robot/.venv/bin/python app/backend/main.py \
 
 Khung log hiển thị đầu ra gần nhất của app, bao gồm Teach và GStreamer. Bạn vẫn có thể xem cùng nội dung trong terminal chạy app. Tùy chọn này dành cho dashboard JetBot qua SSH.
 
-Có thể thêm --topomap-dir robot/topomaps/route_a để chọn trước tuyến. Khi định vị, app tự mở camera và nạp model. Không chạy đồng thời với phiên navigation đang dùng camera. Chỉ Teach khởi tạo motor. Vận tốc hiển thị là dự đoán của controller.
+Có thể thêm --topomap-dir robot/topomaps/route_a để chọn trước tuyến. Khi định vị, app tự mở camera và nạp model. Không chạy đồng thời với phiên navigation đang dùng camera. Teach và tự hành khởi tạo motor. Vận tốc hiển thị là dự đoán của controller.
 
-YOLO và GNM xử lý tuần tự. Sau khi đủ ảnh context, mỗi sự kiện SSE gửi một JPEG và kết quả tương ứng. FPS phụ thuộc tốc độ inference. Khi đến node cuối, app đóng camera và giữ ảnh cuối tới khi bấm Về menu.
+Trong chế độ chỉ xem, YOLO và GNM xử lý tuần tự. Sau khi đủ ảnh context, mỗi sự kiện SSE gửi một JPEG và kết quả tương ứng. FPS phụ thuộc tốc độ inference. Khi đến node cuối, app đóng camera và giữ ảnh cuối tới khi bấm Về menu.
 
 Detector trả một khung người có điểm cao nhất. Đồ thị nhìn từ trên xuống tự chỉnh tỷ lệ, đánh dấu waypoint thứ ba. Khoảng cách ước tính dùng max_v / frame_rate như controller.
 
