@@ -53,7 +53,7 @@ Chạy app bằng lệnh trong mục Camera thật. Chọn tuyến, mở **Thi�
 
 Kê bánh lên khi thử lần đầu. Bấm **Chạy tự hành** và xác nhận. Sau khi nạp model, mở camera và có waypoint đủ tin cậy, robot có thể di chuyển trước khi trình duyệt hiển thị ảnh đầu tiên. Nút **Dừng motor** gửi yêu cầu dừng. Khi đến đích, robot dừng và giữ ảnh cuối.
 
-Tab khởi chạy gửi tín hiệu mỗi 350 ms. Khi tab bị ẩn hoặc đóng, trình duyệt ngừng gửi. Vòng điều khiển hủy phiên khi thiếu tín hiệu 1,5 giây. Cần khởi chạy lại để tiếp tục. Trong lúc nạp model, giao diện có thể chờ nạp xong mới về menu. Cơ chế dừng bằng phần mềm phụ thuộc vào tiến trình và driver còn hoạt động.
+Tab khởi chạy gửi tín hiệu mỗi 350 ms. Khi tab bị ẩn hoặc đóng, trình duyệt ngừng gửi. Trong lúc nạp thư viện và model, server cho phép khoảng cách tối đa 10 giây giữa các tín hiệu và yêu cầu một tín hiệu mới sau khi nạp xong. Từ trước khi khởi tạo motor, vòng điều khiển hủy phiên khi thiếu tín hiệu 1,5 giây. Cần khởi chạy lại để tiếp tục. Trong lúc nạp model, giao diện có thể chờ nạp xong mới về menu. Cơ chế dừng bằng phần mềm phụ thuộc vào tiến trình và driver còn hoạt động.
 
 YOLO chạy song song và ghi log khi phát hiện người. Robot chưa tự tránh vật cản hoặc hỗ trợ tiếp quản bằng tay cầm khi tự hành.
 

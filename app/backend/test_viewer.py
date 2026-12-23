@@ -12,6 +12,32 @@ from navigation.pd_controller import waypoint_to_velocity
 
 
 class ViewerTest(unittest.TestCase):
+    def test_slow_start_requires_new_pulse_then_enforces_drive_timeout(self):
+        args = SimpleNamespace(max_v=.05, max_w=.4)
+        options = dict(max_v=.05, max_w=.4, wheelbase=.1, v_full=.5,
+                       min_posterior=.6, max_duty=.1)
+        with patch("main.time.monotonic", return_value=0) as clock:
+            session = main.DriveSession(args, options)
+            session.heartbeat(session.token)
+            clock.return_value = 4
+            session.check()
+            stop = main.threading.Event()
+
+            def new_pulse(timeout):
+                self.assertFalse(session.connected.is_set())
+                session.heartbeat(session.token)
+                return True
+
+            with patch.object(session.connected, "wait", side_effect=new_pulse):
+                self.assertTrue(session.arm(stop))
+            clock.return_value = 5.49
+            session.check()
+            clock.return_value = 5.51
+            with self.assertRaises(RuntimeError):
+                session.check()
+            with self.assertRaises(ValueError):
+                session.heartbeat(session.token)
+
     def test_drive_requires_local_robot_and_valid_calibration(self):
         settings = dict(max_v=.05, max_w=.4, wheelbase=.1, v_full=.5,
                         min_posterior=.6, max_duty=.1)
