@@ -30,9 +30,10 @@ def add_navigation_options(parser):
     parser.add_argument("--goal-node-idx", type=int, default=-1, help="-1: node cuối topomap.")
     parser.add_argument("--lookahead", type=int, default=1)
     parser.add_argument("--target-waypoint-idx", type=int, default=2)
-    parser.add_argument("--command-timeout", type=positive_timeout, default=1.0, help="Tuổi ảnh/waypoint tối đa khi --live (giây).")
+    parser.add_argument("--command-timeout", type=positive_timeout, default=1.0,
+                        help="Tuổi ảnh/waypoint tối đa (giây, mặc định %(default)s).")
     parser.add_argument("--startup-timeout", type=positive_timeout, default=30.0,
-                        help="Ngân sách warm-up và chờ waypoint hợp lệ đầu sau khi mở camera (giây, mặc định 30).")
+                        help="Thời gian chờ warm-up và waypoint đầu sau khi mở camera (giây, mặc định %(default)s).")
 
 
 # Đọc và kiểm tra tham số CLI, gọi run() và chuyển lỗi thành thông báo cho người chạy.

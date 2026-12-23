@@ -63,10 +63,10 @@ YOLO chạy song song và ghi log khi phát hiện người. Robot chưa tự tr
 
 ## Camera thật
 
-Dùng môi trường Python của robot với JetPack, TensorRT, PyTorch CUDA và các checkpoint hiện có. Đặt MAX_V, MAX_W theo cấu hình navigation đã hiệu chỉnh.
+Dùng môi trường Python của robot với JetPack, TensorRT, PyTorch CUDA và các checkpoint hiện có. Có thể thêm `--max-v` và `--max-w` để đổi giới hạn tốc độ.
 
 ```sh
-robot/.venv/bin/python app/backend/main.py --max-v "$MAX_V" --max-w "$MAX_W" --frame-rate 5
+robot/.venv/bin/python app/backend/main.py
 ```
 
 Để xem từ laptop, chạy `ssh -N -L 8000:127.0.0.1:8000 user@jetbot` trên laptop với tài khoản và tên máy thực tế rồi mở cùng URL. Server chỉ nghe trên loopback.
@@ -78,7 +78,7 @@ Chạy từ thư mục gốc repo trên JetBot rồi mở **Log JetBot** trong g
 ```sh
 app_log=$(mktemp /tmp/patrol-jetbot.XXXXXX)
 PYTHONUNBUFFERED=1 robot/.venv/bin/python app/backend/main.py \
-  --max-v "$MAX_V" --max-w "$MAX_W" --port 8001 --l1-button 6 \
+  --port 8001 --l1-button 6 \
   --log-file "$app_log" 2>&1 | tee "$app_log"
 ```
 
