@@ -49,7 +49,9 @@ Trong demo mọi thao tác chỉ mô phỏng trong bộ nhớ. Chọn **Định 
 
 ### Chạy tự hành trên JetBot
 
-Chạy app bằng lệnh trong mục Camera thật. Chọn tuyến, mở **Thiết lập tự hành** và nhập [thông số đã hiệu chỉnh](../robot/src/navigation/README.md). Tốc độ tối đa trên giao diện bị giới hạn bởi `--max-v` và `--max-w` của server. Duty tối đa là 0.1. Kiểm tra ngưỡng posterior khi đổi tuyến.
+Chọn tuyến và mở **Thiết lập tự hành**. Dashboard điền sẵn theo ví dụ `route_h` trong README gốc với tốc độ tiến 0,05 m/s, tốc độ góc 0,40 rad/s, khoảng cách hai bánh 0,10 m, tốc độ bánh ở duty 1 là 0,50 m/s, posterior tối thiểu 0,10 và duty tối đa 0,10. Kiểm tra [hiệu chỉnh theo robot và tuyến](../robot/src/navigation/README.md) trước khi chạy. Hai cờ `--max-v` và `--max-w` đặt giới hạn trên cho các ô tốc độ.
+
+Dashboard và CLI dùng chung `run_motor_navigation()` trong `robot/src/navigation/main.py`. Dashboard mặc định dùng `--command-timeout 5 --startup-timeout 90` theo ví dụ `route_h`. CLI của robot mặc định dùng 1 và 30 giây. Tăng `--command-timeout` cũng kéo dài thời gian motor có thể chạy theo lệnh cũ. Log `LIVE` in hai giá trị khi bắt đầu tự hành.
 
 Kê bánh lên khi thử lần đầu. Bấm **Chạy tự hành** và xác nhận. Sau khi nạp model, mở camera và có waypoint đủ tin cậy, robot có thể di chuyển trước khi trình duyệt hiển thị ảnh đầu tiên. Nút **Dừng motor** gửi yêu cầu dừng. Khi đến đích, robot dừng và giữ ảnh cuối.
 

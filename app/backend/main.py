@@ -346,13 +346,10 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
 
-def load_navigation(server, args):
+def load_thumbnails(server, paths):
     from navigation.images import read_frame
-    from navigation.main import build_stack
 
-    localizer, planner, controller = build_stack(args)
-    server.maps = [jpeg(cv2.resize(read_frame(p), (128, 128))) for p in localizer.map_paths]
-    return localizer, planner, controller
+    server.maps = [jpeg(cv2.resize(read_frame(path), (128, 128))) for path in paths]
 
 
 def prediction(result, scale):
@@ -376,14 +373,16 @@ def drive_route(server, args, session):
     if server.flow.stop.is_set():
         return
     session.begin_loading()
-    from hardware.patroljet import PatrolJet
-    from humandetector.human_detector import HumanDetector
-    from navigation.images import read_frame
-    from safety.safety import SafetyConfig, SafetyLayer
+    from navigation.main import run_motor_navigation
 
-    options = session.options.copy()
-    duty = options.pop("max_duty")
-    scale = options["max_v"] / args.frame_rate
+    options = argparse.Namespace(**{**vars(args), **session.options, "live": True})
+    scale = options.max_v / options.frame_rate
+
+    def before_start(paths):
+        if server.flow.stop.is_set():
+            return False
+        load_thumbnails(server, paths)
+        return session.arm(server.flow.stop)
 
     def show_prediction(frame, result):
         # Runs in the inference worker, outside the motor supervision loop.
@@ -391,43 +390,26 @@ def drive_route(server, args, session):
             server.publish(frame, session=session, drive=True, box=None, score=None, yolo=None,
                            **prediction(result, scale))
 
-    if server.flow.stop.is_set():
-        return
-    localizer, planner, controller = load_navigation(server, args)
-    if server.flow.stop.is_set():
-        return
-    detector = HumanDetector()
-    if server.flow.stop.is_set():
-        return
-    started = time.monotonic()
-    detector.detect(read_frame(localizer.map_paths[0]))
-    print("Tự hành: chạy thử YOLO trên ảnh topomap mất {:.2f}s.".format(
-        time.monotonic() - started), flush=True)
-    if server.flow.stop.is_set() or not session.arm(server.flow.stop):
-        return
-    robot = PatrolJet("Patrol-01", max_duty=duty)
-    try:
-        robot.safety = SafetyLayer(SafetyConfig(v_max=options["max_v"], w_max=options["max_w"]))
-        robot.run_navigation(localizer, planner, controller=controller, frame_rate=args.frame_rate,
-                             human_detector=detector, should_stop=should_stop,
-                             on_prediction=show_prediction, **options)
-    finally:
-        robot.close()
+    run_motor_navigation(options, before_start=before_start, should_stop=should_stop,
+                         on_prediction=show_prediction, warmup_detector=True)
 
 
 def live(server, args):
     from hardware.camera import JetCamera
     from humandetector.human_detector import HumanDetector
     from navigation.live.workers import observations
+    from navigation.main import build_stack
     from navigation.navigate import navigate
 
-    localizer, planner, controller = load_navigation(server, args)
+    localizer, planner, controller = build_stack(args)
+    load_thumbnails(server, localizer.map_paths)
     detector = HumanDetector()
     camera = JetCamera()
     sample = {}
 
     def frames():
-        for stamp, frame in observations(camera, server.flow.stop, args.frame_rate, 1, planner.context_size):
+        for stamp, frame in observations(camera, server.flow.stop, args.frame_rate,
+                                         args.command_timeout, planner.context_size):
             start = time.monotonic()
             _, box, score = detector.detect(frame)
             sample.update(frame=frame, box=box, score=score, yolo=(time.monotonic()-start)*1000)
@@ -438,7 +420,8 @@ def live(server, args):
             return
         camera.start()
         for result in navigate(frames(), localizer, planner, args.max_v, args.max_w,
-                               args.frame_rate, controller=controller):
+                               args.frame_rate, goal_node_idx=args.goal_node_idx, lookahead=args.lookahead,
+                               target_waypoint_idx=args.target_waypoint_idx, controller=controller):
             server.publish(**sample, **prediction(result, args.max_v / args.frame_rate))
     finally:
         camera.stop()
@@ -481,9 +464,14 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--demo", action="store_true")
     mode.add_argument("--topomap-dir", type=Path)
-    parser.add_argument("--max-v", type=float)
-    parser.add_argument("--max-w", type=float)
+    parser.add_argument("--max-v", type=float, default=0.05)
+    parser.add_argument("--max-w", type=float, default=0.40)
     parser.add_argument("--frame-rate", type=float, default=5)
+    # The hosted demo ships without robot/src.
+    if (ROBOT / "src/navigation/main.py").is_file():
+        from navigation.main import add_navigation_options
+        add_navigation_options(parser)
+        parser.set_defaults(command_timeout=5.0, startup_timeout=90.0)
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument("--demo-origin", help="URL HTTPS công khai của demo, không có đường dẫn.")
     parser.add_argument("--log-file", type=Path, help="File log của app JetBot để hiển thị trên dashboard.")
@@ -504,8 +492,6 @@ if __name__ == "__main__":
             valid_origin = False
         if not valid_origin:
             parser.error("--demo-origin cần URL dạng https://demo.example.com")
-    if not args.demo and (args.max_v is None or args.max_w is None):
-        parser.error("Cần --max-v và --max-w như cấu hình navigation")
     if not args.demo and (not all(math.isfinite(v) for v in (args.max_v, args.max_w, args.frame_rate))
                           or args.max_v <= 0 or args.max_w < 0 or args.frame_rate <= 0):
         parser.error("Cần max-v, frame-rate > 0 và max-w >= 0 hữu hạn.")
