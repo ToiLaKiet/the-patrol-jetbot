@@ -3,11 +3,41 @@
 Chạy từ thư mục gốc của repo. Demo cần Python 3.6+ với NumPy và OpenCV.
 
 ```sh
-python3 app/backend/main.py --demo
-python3 app/backend/test_viewer.py
+robot/.venv/bin/python app/backend/main.py --demo
 ```
 
 Mở http://127.0.0.1:8000/ . Demo dùng hình và số liệu giả lập. Khung người biến mất 2 giây mỗi chu kỳ 12 giây. Dừng bằng Ctrl+C.
+
+Nếu app chạy trên JetBot, giữ app mở và chạy `ssh -N -L 8001:127.0.0.1:8000 jetbot@nano-4gb-jp45` từ laptop. Thay tên máy bằng IP của JetBot nếu cần, rồi mở http://127.0.0.1:8001/ trên laptop.
+
+## Kiểm thử trên JetBot
+
+Sau khi [cài môi trường robot](../README.md#cai-dat), chạy từ thư mục gốc repo.
+
+```sh
+robot/.venv/bin/python app/backend/test_viewer.py
+ssh -N -L 8001:127.0.0.1:8000 jetbot@[IP_ADDRESS]
+```
+
+Test giả lập camera và model nhưng vẫn import module điều hướng. Module này dùng `dataclasses`, có sẵn từ Python 3.7. Trên JetPack 4.5, môi trường `robot/.venv` lấy bản backport `dataclasses==0.8` từ cấu hình của robot. Nếu môi trường này đã có nhưng vẫn báo thiếu `dataclasses`, cài backport vào đúng môi trường rồi chạy lại test.
+
+```sh
+uv pip install --python robot/.venv/bin/python 'dataclasses==0.8'
+```
+
+## Host demo trên Render
+
+Đưa các thay đổi trong `app/` lên GitHub rồi tạo **Web Service** trên Render. Chọn repo và branch chứa `app/`, rồi điền các trường sau.
+
+| Trường | Giá trị |
+| --- | --- |
+| Language | `Python 3` |
+| Root Directory | `app` |
+| Build Command | `pip install -r requirements.txt` |
+| Start Command | `python backend/main.py --demo --port "$PORT" --demo-origin "$RENDER_EXTERNAL_URL"` |
+| Instance Type | `Free` |
+
+Sau khi deploy, mở link `onrender.com` do Render cấp và chọn **Định vị live** với `route_demo`. Web Service phục vụ cả giao diện và luồng dữ liệu mô phỏng, nên chỉ cần một link. Mọi người mở cùng link chia sẻ một phiên mô phỏng. Gói Free có thể mất một lúc để khởi động lại sau khi không có truy cập.
 
 ## Chọn chế độ
 

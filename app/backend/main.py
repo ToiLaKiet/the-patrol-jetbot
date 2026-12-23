@@ -12,10 +12,10 @@ import traceback
 import sys
 import threading
 import time
+from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "robot/src"))
-from navigation.main import build_stack
 import cv2
 
 
@@ -141,8 +141,9 @@ class Dashboard(ThreadingMixIn, HTTPServer):
     latest = None
     maps = ()
 
-    def __init__(self, address):
+    def __init__(self, address, demo_origin=None):
         self.changed = threading.Condition()
+        self.demo_origin = demo_origin
         super().__init__(address, Handler)
 
     def publish(self, frame, **data):
@@ -161,9 +162,14 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         host = self.headers.get("Host")
-        if (host not in ("localhost:{}".format(self.server.server_port),
-                         "127.0.0.1:{}".format(self.server.server_port))
-                or self.headers.get("Origin") != "http://" + host
+        origin = self.headers.get("Origin")
+        if self.server.demo_origin:
+            valid_origin = origin == self.server.demo_origin
+        else:
+            # An SSH tunnel can use a different port on the browser's machine.
+            hostname = (host or "").partition(":")[0]
+            valid_origin = hostname in ("localhost", "127.0.0.1") and origin == "http://" + host
+        if (not valid_origin
                 or self.headers.get("Content-Type") != "application/json"):
             return self.send_error(403)
         self.connection.settimeout(5)
@@ -227,6 +233,7 @@ def live(server, args):
     from humandetector.human_detector import HumanDetector
     from navigation.images import read_frame
     from navigation.live.workers import observations
+    from navigation.main import build_stack
     from navigation.navigate import navigate
 
     localizer, planner, controller = build_stack(args)
@@ -299,14 +306,27 @@ if __name__ == "__main__":
     parser.add_argument("--max-w", type=float)
     parser.add_argument("--frame-rate", type=float, default=5)
     parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument("--demo-origin", help="URL HTTPS công khai của demo, không có đường dẫn.")
     models = ROOT / "robot/checkpoints"
     parser.set_defaults(stack="placenav", live=False, navigate=True, device="cuda",
                         checkpoint=models/"efficientnet_85x85.pth", gnm_checkpoint=models/"gnm_large.pth")
     args = parser.parse_args()
+    if args.demo_origin is not None:
+        if not args.demo:
+            parser.error("--demo-origin cần --demo")
+        try:
+            origin = urlsplit(args.demo_origin)
+            valid_origin = (origin.hostname and origin.netloc == origin.hostname
+                            and args.demo_origin == "https://" + origin.netloc)
+        except ValueError:
+            valid_origin = False
+        if not valid_origin:
+            parser.error("--demo-origin cần URL dạng https://demo.example.com")
     if not args.demo and (args.max_v is None or args.max_w is None):
         parser.error("Cần --max-v và --max-w như cấu hình navigation")
-    with Dashboard(("127.0.0.1", args.port)) as server:
-        print("http://127.0.0.1:{}".format(server.server_port), flush=True)
+    host = "0.0.0.0" if args.demo_origin else "127.0.0.1"
+    with Dashboard((host, args.port), args.demo_origin) as server:
+        print(args.demo_origin or "http://127.0.0.1:{}".format(server.server_port), flush=True)
         server.flow = Workflow(args)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
