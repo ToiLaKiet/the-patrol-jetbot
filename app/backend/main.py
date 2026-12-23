@@ -141,9 +141,10 @@ class Dashboard(ThreadingMixIn, HTTPServer):
     latest = None
     maps = ()
 
-    def __init__(self, address, demo_origin=None):
+    def __init__(self, address, demo_origin=None, log_file=None):
         self.changed = threading.Condition()
         self.demo_origin = demo_origin
+        self.log_file = log_file
         super().__init__(address, Handler)
 
     def publish(self, frame, **data):
@@ -157,8 +158,13 @@ class Dashboard(ThreadingMixIn, HTTPServer):
 
 class Handler(BaseHTTPRequestHandler):
     def log_request(self, code="-", size="-"):
-        if self.path != "/status":
+        if self.path not in ("/status", "/logs"):
             super().log_request(code, size)
+
+    def is_local_host(self):
+        # An SSH tunnel can use a different port on the browser's machine.
+        hostname = self.headers.get("Host", "").partition(":")[0]
+        return hostname in ("localhost", "127.0.0.1")
 
     def do_POST(self):
         host = self.headers.get("Host")
@@ -166,9 +172,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.server.demo_origin:
             valid_origin = origin == self.server.demo_origin
         else:
-            # An SSH tunnel can use a different port on the browser's machine.
-            hostname = (host or "").partition(":")[0]
-            valid_origin = hostname in ("localhost", "127.0.0.1") and origin == "http://" + host
+            valid_origin = self.is_local_host() and origin == "http://" + host
         if (not valid_origin
                 or self.headers.get("Content-Type") != "application/json"):
             return self.send_error(403)
@@ -194,7 +198,25 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/status":
             self.respond("application/json")
             status = self.server.flow.status(self.server)
+            status["logs"] = self.server.log_file is not None
             self.wfile.write(json.dumps(status).encode())
+        elif self.path == "/logs":
+            if self.server.log_file is None:
+                return self.send_error(404)
+            if not self.is_local_host():
+                return self.send_error(403)
+            try:
+                with self.server.log_file.open("rb") as log:
+                    end = log.seek(0, 2)
+                    start = max(0, end - 32768)
+                    log.seek(start)
+                    recent = log.read(end - start)
+            except OSError:
+                return self.send_error(503, "Log unavailable")
+            if start and b"\n" in recent:
+                recent = recent.split(b"\n", 1)[1]
+            self.respond("text/plain; charset=utf-8")
+            self.wfile.write(recent)
         elif self.path == "/events":
             self.respond("text/event-stream")
             last = None
@@ -307,10 +329,13 @@ if __name__ == "__main__":
     parser.add_argument("--frame-rate", type=float, default=5)
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument("--demo-origin", help="URL HTTPS công khai của demo, không có đường dẫn.")
+    parser.add_argument("--log-file", type=Path, help="File log của app JetBot để hiển thị trên dashboard.")
     models = ROOT / "robot/checkpoints"
     parser.set_defaults(stack="placenav", live=False, navigate=True, device="cuda",
                         checkpoint=models/"efficientnet_85x85.pth", gnm_checkpoint=models/"gnm_large.pth")
     args = parser.parse_args()
+    if args.demo and args.log_file is not None:
+        parser.error("--log-file chỉ dùng khi kết nối JetBot thật")
     if args.demo_origin is not None:
         if not args.demo:
             parser.error("--demo-origin cần --demo")
@@ -325,7 +350,7 @@ if __name__ == "__main__":
     if not args.demo and (args.max_v is None or args.max_w is None):
         parser.error("Cần --max-v và --max-w như cấu hình navigation")
     host = "0.0.0.0" if args.demo_origin else "127.0.0.1"
-    with Dashboard((host, args.port), args.demo_origin) as server:
+    with Dashboard((host, args.port), args.demo_origin, args.log_file) as server:
         print(args.demo_origin or "http://127.0.0.1:{}".format(server.server_port), flush=True)
         server.flow = Workflow(args)
         threading.Thread(target=server.serve_forever, daemon=True).start()
