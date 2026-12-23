@@ -378,6 +378,7 @@ def drive_route(server, args, session):
     session.begin_loading()
     from hardware.patroljet import PatrolJet
     from humandetector.human_detector import HumanDetector
+    from navigation.images import read_frame
     from safety.safety import SafetyConfig, SafetyLayer
 
     options = session.options.copy()
@@ -396,6 +397,12 @@ def drive_route(server, args, session):
     if server.flow.stop.is_set():
         return
     detector = HumanDetector()
+    if server.flow.stop.is_set():
+        return
+    started = time.monotonic()
+    detector.detect(read_frame(localizer.map_paths[0]))
+    print("Tự hành: chạy thử YOLO trên ảnh topomap mất {:.2f}s.".format(
+        time.monotonic() - started), flush=True)
     if server.flow.stop.is_set() or not session.arm(server.flow.stop):
         return
     robot = PatrolJet("Patrol-01", max_duty=duty)

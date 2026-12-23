@@ -47,6 +47,14 @@ class JetCamera:
                 )
             self.camera = open_camera(self.width, self.height)
             self.camera.observe(self._on_frame, names="value")
+            print("Camera: sensor-mode={}".format(os.environ.get("JETBOT_SENSOR_MODE", "3")), flush=True)
+
+    @property
+    def capture_status(self):
+        thread = getattr(self.camera, "thread", None)
+        if thread is None:
+            return "không rõ"
+        return "còn chạy" if thread.is_alive() else "đã thoát"
 
     def _on_frame(self, change):
         frame = change["new"]
