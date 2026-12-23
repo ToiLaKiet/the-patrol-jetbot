@@ -36,6 +36,15 @@ button{font-weight:650;cursor:pointer;margin-top:auto;background:var(--mint);col
 button:hover{filter:brightness(1.12)}
 button:disabled{cursor:default;opacity:.4}
 #stop{width:auto;margin:0;background:#ffb299}
+header:has(#stop:not([hidden])){position:sticky;top:0;background:#0b1015;z-index:2}
+#steps #drive{background:var(--gold)}
+#live.preview{background:transparent;color:var(--mint);margin-top:0}
+#settings{margin-top:16px;padding:20px;border:1px solid #374854;border-radius:16px;background:#121a22}
+#settings h2{padding:0 0 12px}
+#settings fieldset{margin:0;padding:0;border:none;display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(205px,1fr))}
+#settings input{display:block;width:100%;margin-top:6px;padding:10px;background:#0b1015;border:1px solid #374854;border-radius:8px;font:inherit;color:inherit}
+#settings p{margin:14px 0}
+#settings button{background:var(--gold)}
 #note{margin-top:20px;color:var(--gold)}
 details{padding:0 20px 16px;color:#adc0ce;font-size:13px}
 summary{cursor:pointer}
@@ -48,7 +57,7 @@ output{text-align:right;color:var(--mint)}
 <header><strong><span>◈</span> Patrol / JetBot</strong><small id="kind"></small><div id="state"></div><button hidden id="stop">Dừng</button></header>
 <div id="menu">
 <h1>Chọn chế độ</h1>
-<p>Ghi tuyến mới bằng tay cầm hoặc chọn bản đồ đã có để định vị.</p>
+<p>Ghi tuyến mới bằng tay cầm hoặc chọn bản đồ đã có để chạy tuyến.</p>
 <div id="steps">
 <section><b>01 / GHI TUYẾN</b><h2>Teach</h2>
 <p id="guide">Kết nối tay cầm. Thả L1 trước khi kết thúc phiên ghi.</p>
@@ -56,10 +65,24 @@ output{text-align:right;color:var(--mint)}
 <section><b>02 / TẠO BẢN ĐỒ</b><h2>Topomap</h2>
 <label for="runs">Phiên Teach đã ghi</label><select id="runs"></select>
 <button id="map">Tạo topomap</button></section>
-<section><b>03 / QUAN SÁT</b><h2>Định vị live</h2>
+<section><b id="route-step">03 / QUAN SÁT</b><h2 id="route-mode">Định vị live</h2>
 <label for="routes">Tuyến đường</label><select id="routes"></select>
+<button hidden id="drive" aria-controls="settings" aria-expanded="false">Thiết lập tự hành</button>
 <button id="live">Chạy định vị live</button></section>
 </div>
+<form id="settings" hidden>
+<h2>Tự hành bằng motor</h2>
+<fieldset>
+<label>Tốc độ tiến tối đa (m/s)<input name="max_v" type="number" required min="0.000001" step="any"></label>
+<label>Tốc độ góc tối đa (rad/s)<input name="max_w" type="number" required min="0" step="any"></label>
+<label>Khoảng cách hai bánh (m)<input name="wheelbase" type="number" required min="0.000001" step="any"></label>
+<label>Tốc độ bánh ở duty 1 (m/s)<input name="v_full" type="number" required min="0.000001" step="any"></label>
+<label>Posterior tối thiểu (0–1)<input name="min_posterior" type="number" required min="0.000001" max="1" step="any"></label>
+<label>Duty tối đa (≤ 0.1)<input name="max_duty" type="number" required min="0.000001" max="0.1" step="any" value="0.1"></label>
+</fieldset>
+<p>Nhập thông số đã hiệu chỉnh cho tuyến. Robot có thể tự di chuyển khi định vị đủ tin cậy. Phát hiện người chỉ ghi log. Giữ tab này mở và ở phía trước để duy trì điều khiển.</p>
+<button id="start-drive" type="submit">Chạy tự hành</button>
+</form>
 <p id="note" role="status"></p>
 </div>
 <main hidden id="viewer">
@@ -213,11 +236,12 @@ function trajectory({points,scale}){
 function render(d){
   drawCamera()
   trajectory(d)
-  el('state').textContent = d.demo?'● Mô phỏng':d.goal?'Đã đến đích · Ảnh cuối':'● Trực tiếp'
-  el('person').textContent = d.box?'Phát hiện người':'Không phát hiện người'
+  el('state').textContent = statusData.mode==='goal'?'Đã đến đích · Ảnh cuối':d.drive?'● Tự hành':d.demo?'● Mô phỏng':'● Trực tiếp'
+  for(const id of ['boxes','scores']) el(id).parentElement.hidden = !!d.drive
+  el('person').textContent = d.drive?'Phát hiện người chỉ ghi log':d.box?'Phát hiện người':'Không phát hiện người'
   el('fps').textContent = lastStamp && d.stamp>lastStamp ? (1/(d.stamp-lastStamp)).toFixed(1)+' FPS' : ''
   lastStamp = d.stamp
-  const stats = {'YOLOv5':d.yolo.toFixed(1)+' ms','GNM':d.gnm.toFixed(1)+' ms',
+  const stats = {'YOLOv5':d.drive?'Xem log':d.yolo.toFixed(1)+' ms','GNM':d.gnm.toFixed(1)+' ms',
     'Posterior':(d.posterior*100).toFixed(1)+'%','Waypoint':d.points.length,
     'Vận tốc tiến':d.v.toFixed(2)+' m/s','Vận tốc góc':d.w.toFixed(2)+' rad/s'}
   el('stats').innerHTML = Object.entries(stats).map(([k,v])=>'<div><dt>'+k+'</dt><dd>'+v+'</dd></div>').join('')
@@ -268,6 +292,55 @@ stream.onmessage = async event=>{
 }
 }
 let statusData, pending = false, errorText = ''
+const settings = el('settings')
+let controlToken = '', starting = false, sendingPulse = false
+function post(action, data){
+  return fetch('/'+action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})
+}
+async function heartbeat(){
+  if(!controlToken || sendingPulse || document.hidden) return
+  const token = controlToken
+  sendingPulse = true
+  try{
+    const res = await post('heartbeat',{token})
+    if(!res.ok && token===controlToken) controlToken = ''
+  }catch{
+    el('state').textContent = 'Mất kết nối điều khiển'
+  }finally{sendingPulse = false}
+}
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden) controlToken = ''
+})
+window.addEventListener('pagehide',()=>{controlToken = ''})
+el('drive').onclick = ()=>{
+  settings.hidden = !settings.hidden
+  el('drive').setAttribute('aria-expanded',String(!settings.hidden))
+  if(!settings.hidden) settings.scrollIntoView({block:'nearest'})
+}
+settings.onsubmit = async event=>{
+  event.preventDefault()
+  if(starting || !statusData || statusData.mode!=='idle' || statusData.demo) return
+  const data = {name:el('routes').value}
+  for(const input of settings.querySelectorAll('input')) data[input.name] = input.valueAsNumber
+  if(!confirm('Cho phép bánh xe quay tự động trên tuyến '+data.name+'? Robot chưa tự tránh vật cản.')) return
+  starting = true
+  el('start-drive').disabled = true
+  errorText = ''
+  try{
+    const res = await post('drive',data)
+    if(res.ok){
+      const {token} = await res.json()
+      el('stop').hidden = false
+      el('stop').textContent = 'Dừng motor'
+      if(!document.hidden){
+        controlToken = token
+        heartbeat()
+      }
+    }else errorText = await res.text()
+  }catch{errorText = 'Không gửi được lệnh tự hành.'}
+  finally{starting = false}
+  await poll()
+}
 function choices(id, items, preferred){
   const select = el(id)
   const key = JSON.stringify([items,preferred])
@@ -282,25 +355,41 @@ async function refresh(){
   const res = await fetch('/status')
   if(!res.ok) throw Error('Không đọc được trạng thái')
   const s = statusData = await res.json()
-  const busy = s.mode!=='idle'
+  const busy = s.mode!=='idle' || starting
   const viewing = s.frame
-  el('kind').textContent = s.demo?'Mô phỏng':s.mode==='teach'?'Điều khiển bằng tay cầm':'JetBot'
+  if(!s.demo){
+    el('route-step').textContent = '03 / CHẠY TUYẾN'
+    el('route-mode').textContent = 'Tự hành'
+    el('live').textContent = 'Chỉ xem định vị'
+    el('live').classList.add('preview')
+    for(const [key,limit] of Object.entries(s.limits)){
+      const input = settings.elements.namedItem(key)
+      if(!input.max) input.value = limit
+      input.max = limit
+    }
+  }
+  el('drive').hidden = s.demo
+  el('drive').disabled = busy || !s.routes.length
+  settings.querySelector('fieldset').disabled = busy
+  el('start-drive').disabled = busy || !s.routes.length
+  el('kind').textContent = s.demo?'Mô phỏng':s.mode==='drive'?'Tự hành · Motor thật':s.mode==='teach'?'Điều khiển bằng tay cầm':'JetBot'
   el('menu').hidden = viewing
   el('viewer').hidden = !viewing
   el('logs').hidden = !s.logs
-  el('stop').hidden = !['live','goal','teach'].includes(s.mode)
-  el('stop').textContent = {teach:'Kết thúc Teach',live:'Dừng định vị',goal:'Về menu'}[s.mode] || 'Dừng'
+  el('stop').hidden = !controlToken && !['drive','live','goal','teach'].includes(s.mode)
+  el('stop').textContent = {drive:'Dừng motor',teach:'Kết thúc Teach',live:'Dừng định vị',goal:'Về menu'}[s.mode] || 'Dừng'
   choices('runs',s.runs)
   choices('routes',s.routes,s.selected)
   for(const id of ['runs','routes','teach','map','live']) el(id).disabled = busy
   el('map').disabled ||= !s.runs.length
   el('live').disabled ||= !s.routes.length
-  el('note').textContent = errorText || s.message || (s.demo?'Chế độ mô phỏng không ghi dữ liệu lên robot.':'Định vị live chỉ xem, không chạy motor.')
+  el('note').textContent = errorText || s.message || (s.demo?'Chế độ mô phỏng không ghi dữ liệu lên robot.':'')
   if(viewing){
     if(!stream) connect()
+    if(s.mode==='goal') el('state').textContent = 'Đã đến đích · Ảnh cuối'
   }else{
     if(stream){stream.close(); stream=null}
-    reset({idle:'Sẵn sàng',teach:'● Teach đang chạy',map:'Đang tạo topomap…',live:'Đang chờ camera và inference…'}[s.mode])
+    reset({idle:'Sẵn sàng',drive:'Tự hành · Đang khởi động…',teach:'● Teach đang chạy',map:'Đang tạo topomap…',live:'Đang chờ camera và inference…'}[s.mode])
   }
 }
 
@@ -342,7 +431,8 @@ for(const action of ['teach','map','live','stop']){
     const name = action==='map'?el('runs').value:el('routes').value
     errorText = ''
     try{
-      const res = await fetch('/'+action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name})})
+      if(action==='stop') controlToken = ''
+      const res = await post(action,{name})
       if(!res.ok) errorText = await res.text()
     }catch{errorText='Không gửi được lệnh. Kiểm tra kết nối.'}
     await poll()
@@ -350,6 +440,7 @@ for(const action of ['teach','map','live','stop']){
 }
 poll()
 setInterval(poll,1000)
+setInterval(heartbeat,350)
 setInterval(refreshLog,1000)
 </script>
 </html>

@@ -21,7 +21,8 @@ def _validate_config(max_v, max_w, frame_rate, wheelbase, v_full, min_posterior,
 
 def run_live(camera, motors, safety, localizer, planner, max_v, max_w, wheelbase,
              v_full, min_posterior, frame_rate=5.0, goal_node_idx=-1,
-             lookahead=1, target_waypoint_idx=2, startup_timeout=30.0, human_detector=None, *, controller):
+             lookahead=1, target_waypoint_idx=2, startup_timeout=30.0, human_detector=None, *,
+             controller, should_stop=None, on_prediction=None):
     """Stop on navigation failures/goal; human detection only reports boxes.
 
     Workers share shutdown/camera events, but publish to separate queues.
@@ -35,6 +36,8 @@ def run_live(camera, motors, safety, localizer, planner, max_v, max_w, wheelbase
     options = dict(controller=controller, max_v=max_v, max_w=max_w, frame_rate=frame_rate,
                    goal_node_idx=goal_node_idx, lookahead=lookahead,
                    target_waypoint_idx=target_waypoint_idx, max_context_gap=safety.cfg.cmd_timeout)
+    if on_prediction is not None:
+        options["on_prediction"] = on_prediction
     workers = [threading.Thread(
         target=navigation_worker, name="navigation", daemon=True,
         args=(camera, localizer, planner, options, navigation_results,
@@ -66,7 +69,8 @@ def run_live(camera, motors, safety, localizer, planner, max_v, max_w, wheelbase
                                            + (state.startup_reason or "chưa có kết quả"))
                     return
 
-            # First time thui 
+            if should_stop is not None and should_stop():
+                return
             if warmed_up.is_set() and not camera_ready.is_set():
                 start_camera(camera, camera_ready, state, startup_timeout)
             
@@ -74,6 +78,8 @@ def run_live(camera, motors, safety, localizer, planner, max_v, max_w, wheelbase
             frame_time = check_live_state(camera, safety, state, camera_ready, startup_timeout)
             
             report_human_result(human_results, safety.cfg.cmd_timeout)
+            if should_stop is not None and should_stop():
+                return
             if apply_navigation_result(result, state, motors, safety, frame_time,
                                        min_posterior, wheelbase, v_full):
                 return

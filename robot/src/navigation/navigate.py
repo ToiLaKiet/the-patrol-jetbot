@@ -22,7 +22,8 @@ from .localizer import validate_posterior
 
 # Duy trì context ảnh theo thời gian, tính quyết định điều hướng và yield từng kết quả cho bên gọi.
 def navigate(observations, localizer, planner, max_v, max_w, frame_rate=5.0,
-             goal_node_idx=-1, lookahead=1, target_waypoint_idx=2, max_context_gap=None, *, controller):
+             goal_node_idx=-1, lookahead=1, target_waypoint_idx=2, max_context_gap=None, *,
+             controller, on_prediction=None):
     """Yield navigation results from (timestamp_seconds, BGR_frame) observations.
 
     Create the localizer and planner once per session. Timestamps must be
@@ -102,13 +103,16 @@ def navigate(observations, localizer, planner, max_v, max_w, frame_rate=5.0,
             "timestamp=%.6f node=%d posterior=%.4f subgoal=%d waypoint=%s v=%.4f w=%.4f goal=%s timings_ms=%s",
             timestamp, node, posterior, subgoal, chosen, v, w, reached_goal, timings,
         )
-        yield {
+        result = {
             "timestamp": timestamp, "node": node, "posterior": posterior,
             "posteriors": posteriors, "subgoal": subgoal, "waypoints": waypoints,
             "chosen_waypoint": chosen, "v": v, "w": w, "reached_goal": reached_goal,
             "time_ms": (time.perf_counter() - started) * 1000,
             "timings_ms": {name: round(value, 1) for name, value in timings.items()},
         }
+        if on_prediction is not None:
+            on_prediction(frame, result)
+        yield result
         if reached_goal:
             return
 

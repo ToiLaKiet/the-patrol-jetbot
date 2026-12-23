@@ -12,6 +12,33 @@ from navigation.pd_controller import waypoint_to_velocity
 
 
 class ViewerTest(unittest.TestCase):
+    def test_drive_requires_local_robot_and_valid_calibration(self):
+        settings = dict(max_v=.05, max_w=.4, wheelbase=.1, v_full=.5,
+                        min_posterior=.6, max_duty=.1)
+        demo = main.Workflow(SimpleNamespace(demo=True, topomap_dir=None))
+        with self.assertRaises(ValueError):
+            demo.command("drive", "route_demo", settings)
+        flow = main.Workflow(SimpleNamespace(demo=False, topomap_dir=main.Path("route"),
+                                             max_v=.05, max_w=.4))
+        for invalid in ({}, dict(settings, max_v=.2), dict(settings, max_duty=.11),
+                        dict(settings, wheelbase=float("nan")), dict(settings, min_posterior=0)):
+            with self.assertRaises(ValueError):
+                flow.command("drive", "route", invalid)
+            self.assertEqual(flow.mode, "idle")
+        token = flow.command("drive", "route", settings)
+        with self.assertRaises(ValueError):
+            flow.command("heartbeat", "", {"token": "another tab"})
+        self.assertFalse(flow.drive.connected.is_set())
+        flow.command("heartbeat", "", {"token": token})
+        self.assertTrue(flow.drive.connected.is_set())
+        with patch("main.time.monotonic", return_value=flow.drive.deadline + .01):
+            with self.assertRaises(ValueError):
+                flow.command("heartbeat", "", {"token": token})
+            with self.assertRaises(RuntimeError):
+                flow.drive.check()
+        flow.command("stop", "")
+        self.assertTrue(flow.stop.is_set())
+
     def test_workflow(self):
         flow = main.Workflow(SimpleNamespace(demo=True, topomap_dir=None))
         with self.assertRaises(ValueError):

@@ -1,9 +1,32 @@
+import os
 import re
 import threading
 import time
 
 import cv2
 from jetbot import Camera
+
+
+def open_camera(width, height):
+    mode = os.environ.get("JETBOT_SENSOR_MODE", "3")
+    if mode == "3":
+        return Camera.instance(width=width, height=height)
+    if mode != "2":
+        raise ValueError("JETBOT_SENSOR_MODE phải là 2 hoặc 3.")
+
+    from jetbot.camera.opencv_gst_camera import OpenCvGstCamera
+
+    class Mode2Camera(OpenCvGstCamera):
+        # JetBot 0.4.3 hardcodes mode 3, including in its static instance() factory.
+        def _gst_str(self):
+            return (
+                "nvarguscamerasrc sensor-id=0 sensor-mode=2 ! "
+                "video/x-raw(memory:NVMM),width=1920,height=1080,format=NV12,framerate=30/1 ! "
+                "nvvidconv ! video/x-raw,width={},height={},format=BGRx ! "
+                "videoconvert ! video/x-raw,format=BGR ! appsink max-buffers=1 drop=true"
+            ).format(self.width, self.height)
+
+    return Mode2Camera(width=width, height=height)
 
 
 class JetCamera:
@@ -22,10 +45,7 @@ class JetCamera:
                     "and use JetPack system OpenCV via --system-site-packages; "
                     "see robot/README.md.".format(cv2.__file__)
                 )
-            self.camera = Camera.instance(
-                width=self.width,
-                height=self.height
-            )
+            self.camera = open_camera(self.width, self.height)
             self.camera.observe(self._on_frame, names="value")
 
     def _on_frame(self, change):

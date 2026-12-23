@@ -3,6 +3,7 @@ import argparse
 import base64
 import json
 import math
+import secrets
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from socketserver import ThreadingMixIn
@@ -29,6 +30,37 @@ def jpeg(frame):
 ROBOT = ROOT / "robot"
 
 
+class DriveSession:
+    def __init__(self, args, settings):
+        self.options = {}
+        limits = dict(max_v=args.max_v, max_w=args.max_w, wheelbase=None,
+                      v_full=None, min_posterior=1, max_duty=0.1)
+        for key, limit in limits.items():
+            value = settings.get(key)
+            if (type(value) not in (float, int) or value < 0 or (value == 0 and key != "max_w")
+                    or value > sys.float_info.max
+                    or not math.isfinite(value) or (limit is not None and value > limit)):
+                raise ValueError("Thông số tự hành không hợp lệ: " + key)
+            self.options[key] = value
+        self.token = secrets.token_hex(16)
+        self.connected = threading.Event()
+        self.deadline = time.monotonic() + 2
+        self.lock = threading.Lock()
+
+    def heartbeat(self, token):
+        with self.lock:
+            now = time.monotonic()
+            if token != self.token or now >= self.deadline:
+                raise ValueError("Phiên điều khiển hết hạn.")
+            self.deadline = now + 1.5
+            self.connected.set()
+
+    def check(self):
+        with self.lock:
+            if time.monotonic() >= self.deadline:
+                raise RuntimeError("Mất kết nối điều khiển. Đã hủy tự hành.")
+
+
 class Workflow:
     def __init__(self, args):
         self.args = args
@@ -36,6 +68,7 @@ class Workflow:
         self.lock = threading.Lock()
         self.ready = threading.Event()
         self.stop = threading.Event()
+        self.drive = None
         self.mode = "idle"
         self.message = ""
         self.runs = []
@@ -55,14 +88,19 @@ class Workflow:
     def status(self, server=None):
         with self.lock:
             runs, routes = self.choices()
-            return dict(mode=self.mode, frame=bool(server and server.latest and self.mode in ("live", "goal")
+            return dict(mode=self.mode, frame=bool(server and server.latest and self.mode in ("live", "drive", "goal")
                                                   and not self.ready.is_set()), demo=self.args.demo, message=self.message,
+                        limits=None if self.args.demo else dict(max_v=self.args.max_v, max_w=self.args.max_w),
                         runs=sorted(runs, reverse=True), routes=sorted(routes),
                         selected=self.args.topomap_dir.name if self.args.topomap_dir else "")
 
-    def command(self, action, name):
+    def command(self, action, name, data=None):
+        data = data or {}
         with self.lock:
-            if action == "stop" and self.mode in ("teach", "live", "goal"):
+            if action == "heartbeat" and self.mode == "drive" and not self.stop.is_set():
+                self.drive.heartbeat(data.get("token"))
+                return
+            if action == "stop" and self.mode in ("teach", "live", "drive", "goal"):
                 self.stop.set()
                 if self.mode == "goal":
                     self.mode = "idle"
@@ -73,6 +111,9 @@ class Workflow:
             if action == "map" and name in runs:
                 self.source = runs[name]
                 self.destination = ROBOT/"topomaps"/name
+            elif action == "drive" and not self.args.demo and name in routes:
+                self.drive = DriveSession(self.args, data)
+                self.args.topomap_dir = routes[name]
             elif action == "live" and name in routes:
                 self.args.topomap_dir = routes[name] or Path(name)
             elif action != "teach":
@@ -81,6 +122,8 @@ class Workflow:
             self.mode = action
             self.stop.clear()
             self.ready.set()
+            if action == "drive":
+                return self.drive.token
 
     def execute(self, server):
         if self.mode == "teach":
@@ -111,7 +154,9 @@ class Workflow:
                 create_topomap(self.source, self.destination, dt=2.0)
             self.args.topomap_dir = self.destination
             return "Đã tạo tuyến " + self.destination.name
-        if self.args.demo:
+        if self.mode == "drive":
+            drive_route(server, self.args, self.drive)
+        elif self.args.demo:
             demo(server)
         else:
             live(server, self.args)
@@ -130,7 +175,8 @@ class Workflow:
                 message = str(error) or "Không thể chạy phiên."
             with self.lock:
                 self.message = message
-                goal = self.mode == "live" and not self.stop.is_set() and not message
+                goal = self.mode in ("live", "drive") and not self.stop.is_set() and not message
+                self.drive = None
                 self.mode = "goal" if goal else "idle"
                 if not goal:
                     server.latest = None
@@ -147,18 +193,20 @@ class Dashboard(ThreadingMixIn, HTTPServer):
         self.log_file = log_file
         super().__init__(address, Handler)
 
-    def publish(self, frame, **data):
+    def publish(self, frame, session=None, **data):
         data["image"] = base64.b64encode(jpeg(frame)).decode("ascii")
         data["count"] = len(self.maps)
         packet = ("data: " + json.dumps(data, allow_nan=False) + "\n\n").encode()
         with self.changed:
+            if session is not None and self.flow.drive is not session:
+                return
             self.latest = packet
             self.changed.notify_all()
 
 
 class Handler(BaseHTTPRequestHandler):
     def log_request(self, code="-", size="-"):
-        if self.path not in ("/status", "/logs"):
+        if self.path not in ("/status", "/logs", "/heartbeat"):
             super().log_request(code, size)
 
     def is_local_host(self):
@@ -184,11 +232,15 @@ class Handler(BaseHTTPRequestHandler):
             data = json.loads(self.rfile.read(size))
             if not isinstance(data, dict) or not isinstance(data.get("name", ""), str):
                 raise ValueError("Lệnh không hợp lệ.")
-            self.server.flow.command(self.path[1:], data.get("name", ""))
+            token = self.server.flow.command(self.path[1:], data.get("name", ""), data)
         except ValueError as error:
             self.send_response(409)
             self.end_headers()
             self.wfile.write(str(error).encode())
+            return
+        if token:
+            self.respond("application/json")
+            self.wfile.write(json.dumps(dict(token=token)).encode())
             return
         self.send_response(204)
         self.end_headers()
@@ -250,16 +302,70 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
 
-def live(server, args):
-    from hardware.camera import JetCamera
-    from humandetector.human_detector import HumanDetector
+def load_navigation(server, args):
     from navigation.images import read_frame
-    from navigation.live.workers import observations
     from navigation.main import build_stack
-    from navigation.navigate import navigate
 
     localizer, planner, controller = build_stack(args)
     server.maps = [jpeg(cv2.resize(read_frame(p), (128, 128))) for p in localizer.map_paths]
+    return localizer, planner, controller
+
+
+def prediction(result, scale):
+    points = result["waypoints"]
+    return dict(node=result["node"], subgoal=result["subgoal"], posterior=result["posterior"],
+                goal=result["reached_goal"], points=[] if points is None else points[:, :2].tolist(),
+                gnm=result["timings_ms"]["planner"], v=result["v"], w=result["w"],
+                scale=scale, stamp=result["timestamp"])
+
+
+def drive_route(server, args, session):
+    from hardware.patroljet import PatrolJet
+    from humandetector.human_detector import HumanDetector
+    from safety.safety import SafetyConfig, SafetyLayer
+
+    def should_stop():
+        if server.flow.stop.is_set():
+            return True
+        session.check()
+        return False
+
+    while not session.connected.wait(.05):
+        if should_stop():
+            return
+    options = session.options.copy()
+    duty = options.pop("max_duty")
+    scale = options["max_v"] / args.frame_rate
+
+    def show_prediction(frame, result):
+        # Runs in the inference worker, outside the motor supervision loop.
+        if not server.flow.stop.is_set():
+            server.publish(frame, session=session, drive=True, box=None, score=None, yolo=None,
+                           **prediction(result, scale))
+
+    if should_stop():
+        return
+    localizer, planner, controller = load_navigation(server, args)
+    detector = HumanDetector()
+    if should_stop():
+        return
+    robot = PatrolJet("Patrol-01", max_duty=duty)
+    try:
+        robot.safety = SafetyLayer(SafetyConfig(v_max=options["max_v"], w_max=options["max_w"]))
+        robot.run_navigation(localizer, planner, controller=controller, frame_rate=args.frame_rate,
+                             human_detector=detector, should_stop=should_stop,
+                             on_prediction=show_prediction, **options)
+    finally:
+        robot.close()
+
+
+def live(server, args):
+    from hardware.camera import JetCamera
+    from humandetector.human_detector import HumanDetector
+    from navigation.live.workers import observations
+    from navigation.navigate import navigate
+
+    localizer, planner, controller = load_navigation(server, args)
     detector = HumanDetector()
     camera = JetCamera()
     sample = {}
@@ -277,12 +383,7 @@ def live(server, args):
         camera.start()
         for result in navigate(frames(), localizer, planner, args.max_v, args.max_w,
                                args.frame_rate, controller=controller):
-            points = result["waypoints"]
-            server.publish(**sample, node=result["node"], subgoal=result["subgoal"],
-                           posterior=result["posterior"], goal=result["reached_goal"],
-                           points=[] if points is None else points[:, :2].tolist(),
-                           gnm=result["timings_ms"]["planner"], v=result["v"], w=result["w"],
-                           scale=args.max_v / args.frame_rate, stamp=result["timestamp"])
+            server.publish(**sample, **prediction(result, args.max_v / args.frame_rate))
     finally:
         camera.stop()
 
@@ -349,6 +450,9 @@ if __name__ == "__main__":
             parser.error("--demo-origin cần URL dạng https://demo.example.com")
     if not args.demo and (args.max_v is None or args.max_w is None):
         parser.error("Cần --max-v và --max-w như cấu hình navigation")
+    if not args.demo and (not all(math.isfinite(v) for v in (args.max_v, args.max_w, args.frame_rate))
+                          or args.max_v <= 0 or args.max_w < 0 or args.frame_rate <= 0):
+        parser.error("Cần max-v, frame-rate > 0 và max-w >= 0 hữu hạn.")
     host = "0.0.0.0" if args.demo_origin else "127.0.0.1"
     with Dashboard((host, args.port), args.demo_origin, args.log_file) as server:
         print(args.demo_origin or "http://127.0.0.1:{}".format(server.server_port), flush=True)
