@@ -49,7 +49,7 @@ Trong demo mọi thao tác chỉ mô phỏng trong bộ nhớ. Chọn **Định 
 
 ### Chạy tự hành trên JetBot
 
-Chọn tuyến và mở **Thiết lập tự hành**. Khi tải trang, dashboard điền tốc độ tiến và tốc độ góc theo `--max-v` và `--max-w`, mặc định 0,05 m/s và 0,40 rad/s. Bạn có thể giảm tốc độ trên giao diện trước khi chạy. Sau khi đổi cờ khởi động, tải lại trang để lấy giá trị mới.
+Chọn tuyến và mở **Thiết lập tự hành**. Khi tải trang, dashboard điền tốc độ tiến và tốc độ góc theo `--max-v` và `--max-w`, mặc định 0,1 m/s và 0,6 rad/s. Bạn có thể giảm tốc độ trên giao diện trước khi chạy. Sau khi đổi cờ khởi động, tải lại trang để lấy giá trị mới.
 
 Các ô còn lại dùng ví dụ `route_h` trong README gốc với khoảng cách hai bánh 0,10 m, tốc độ bánh ở duty 1 là 0,50 m/s, posterior tối thiểu 0,10 và duty tối đa 0,10. Kiểm tra [hiệu chỉnh theo robot và tuyến](../robot/src/navigation/README.md) trước khi chạy.
 

@@ -464,8 +464,8 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--demo", action="store_true")
     mode.add_argument("--topomap-dir", type=Path)
-    parser.add_argument("--max-v", type=float, default=0.05)
-    parser.add_argument("--max-w", type=float, default=0.40)
+    parser.add_argument("--max-v", type=float, default=0.1)
+    parser.add_argument("--max-w", type=float, default=0.6)
     parser.add_argument("--frame-rate", type=float, default=5)
     # The hosted demo ships without robot/src.
     if (ROBOT / "src/navigation/main.py").is_file():
